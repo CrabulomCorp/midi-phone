@@ -126,12 +126,17 @@ button.chip{min-height:0;border-radius:99px;padding:4px 10px;background:transpar
 button.chip.on{background:var(--ink)}
 .oct button{min-width:36px;padding:0 6px}
 footer{gap:6px}
+/* No long-press behaviour anywhere: no text selection, callout menu, magnifier or drag */
+*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,select{-webkit-user-select:auto;user-select:auto}
+.pad *{pointer-events:none}
+.pad,#calCap,.grid{touch-action:none;-webkit-user-drag:none}
 #calCap{position:fixed;z-index:6;border-radius:18px;font-size:26px}
 </style>
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v18</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v19</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <button class="chip" id="cTune">Tune</button>
     <button class="chip" id="cCal" hidden>My zones</button>
@@ -212,7 +217,7 @@ footer{gap:6px}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 18;
+const VERSION = 19;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -392,7 +397,7 @@ function calUI() {
   $('calCap').hidden = calAt < 0; $('calCap').textContent = calAt >= 0 ? 'Capture ' + n(calAt) : '';
 }
 $('calGrid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { calAt = +b.dataset.i; calUI(); } });
-$('calCap').addEventListener('click', () => {
+$('calCap').addEventListener('pointerup', () => {   // pointerup: touchstart is blocked to stop long-press, which also blocks click
   if (!O.got) { $('calHint').textContent = 'No motion sensor data yet. Calibration needs the sensors working.'; return; }
   const pts = S.cal[S.colAxis];
   pts[calAt] = [Math.round(O.elev * 10) / 10, Math.round(axisX() * 10) / 10];
@@ -644,6 +649,13 @@ const up = e => {
 };
 pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
 pad.addEventListener('contextmenu', e => e.preventDefault());
+// Block the browser's own long-press and gesture handling on the play surfaces. Pointer events still arrive.
+['touchstart', 'touchmove', 'touchend'].forEach(t => {
+  pad.addEventListener(t, e => e.preventDefault(), {passive: false});
+  $('calCap').addEventListener(t, e => e.preventDefault(), {passive: false});
+});
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('selectstart', e => { if (!e.target.closest || !e.target.closest('input,select')) e.preventDefault(); });
 
 /* ===== Start / permissions ===== */
 let started = false;
