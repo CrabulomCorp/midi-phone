@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheel 2 v2</title>
+<title>Wheel 2 v3</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -79,9 +79,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Slide around</dt><dd>From ray to ray to change notes smoothly.</dd>
       <dt>Back in</dt><dd>Slide back to the middle, or lift, to stop.</dd>
       <dt>Twist</dt><dd>Right for sharp, left for flat.</dd>
-      <dt>Or swing</dt><dd>Turn the phone right or left like a flashlight. It adds to the twist, so a little of each is enough.</dd>
       <dt>Tilt</dt><dd>Up for an octave up, down for an octave down.</dd>
-      <dt>Long swipe</dt><dd>Swiping far out (past the faint ring) doubles your tilt, so half the tilt is enough.</dd>
     </dl>
     <p>Hold the phone the way that feels comfortable when you tap Start. That becomes "level". The Level button resets it any time.</p>
     <p id="sMsg"></p>
@@ -93,9 +91,6 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   <div class="card">
     <h3>Settings</h3>
     <label class="set">Twist needs<input type="range" id="sTwist" min="3" max="30" step="1"><b id="vTwist"></b></label>
-    <label class="set">Swing helps<select id="sUseSwing"><option value="1">Yes, swing adds to twist</option><option value="0">No, twist only</option></select></label>
-    <label class="set">Swing needs<input type="range" id="sSwing" min="5" max="45" step="1"><b id="vSwing"></b></label>
-    <label class="set">Long swipe<select id="sUseReach"><option value="1">Doubles the tilt</option><option value="0">Does nothing</option></select></label>
     <label class="set">Tilt needs<input type="range" id="sTilt" min="5" max="40" step="1"><b id="vTilt"></b></label>
     <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.32" step="0.01"><b id="vRest"></b></label>
     <label class="set">Wheel middle<select id="sFollow"><option value="1">Wherever I press</option><option value="0">Fixed in place</option></select></label>
@@ -113,7 +108,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 2;
+const VERSION = 3;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -142,11 +137,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // twist: degrees of twist for sharp/flat. tilt: degrees up (or down) from your level for an octave.
 // follow: 1 = the wheel's middle jumps to wherever the thumb presses, so you play by swipe angle alone.
 // rest: middle circle radius as a share of the screen's short side. cy: wheel centre, share of screen height.
-const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, swing: 15, useSwing: 1, useReach: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
+const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheel2') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('wheel2', JSON.stringify(S)); } catch (e) {} };
-const REACH_IN = 2.4, REACH_FULL = 3.6;   // long swipe zone, in rest-circle radii from the middle
 const TWIST_HYST = 3, TILT_HYST = 4, RAY_HYST = 5;   // degrees of stickiness so zones don't flicker at the edges
 
 /* ===== The rays: C at the top, then clockwise ===== */
@@ -156,8 +150,7 @@ const HUES = [355, 28, 50, 140, 190, 235, 290];
 const ACC = {'-1': '♭', '0': '', '1': '♯'};
 
 /* ===== Motion: tilt (how far the top edge points up) and twist (roll around the long axis) ===== */
-const O = {elev: 30, roll: 0, yaw: 0, got: false};
-let yawZero = 0;   // swing is measured from where the phone pointed when this press started, so compass drift never matters
+const O = {elev: 30, roll: 0, got: false};
 function angles(a, b, g) {
   const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
   const Y = [-cB * sA, cA * cB, sB];
@@ -177,8 +170,7 @@ function fromAxes(Y, Z) {
   const r = [Y[1] * u[2] - Y[2] * u[1], Y[2] * u[0] - Y[0] * u[2], Y[0] * u[1] - Y[1] * u[0]];
   const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
   const roll = Math.atan2(dot(Z, r), dot(Z, u)) / D;
-  const yaw = Math.atan2(-Y[0], Y[1]) / D;
-  return {elev, roll, yaw};
+  return {elev, roll};
 }
 const wrap = d => ((d + 540) % 360) - 180;
 let src = null, rateN = 0, rate = 0, apiErr = '';
@@ -189,23 +181,16 @@ function zone(v, cur, lo, hi, h) {
   const hiE = hi - (cur > 0 ? h : 0), loE = lo + (cur < 0 ? h : 0);
   return v > hiE ? 1 : v < loE ? -1 : 0;
 }
-const M = {acc: 0, oct: 0, tw: 0, tl: 0, sw: 0, av: 0, boost: 0, ov: 0};   // boost: 0..1, how far past the outer ring the thumb is   // live accidental (-1/0/1) and octave shift (-1/0/1), plus raw angles for the meters
+const M = {acc: 0, oct: 0, tw: 0, tl: 0};   // live accidental (-1/0/1) and octave shift (-1/0/1), plus raw angles for the meters
 function feed(a) {
-  if (a.elev !== undefined) rateN++;
-  Object.assign(O, a);
+  rateN++; Object.assign(O, a);
   if (!O.got) { O.got = true; hudMode(); }
   M.tw = wrap(O.roll - S.rollZero);
   M.tl = O.elev - S.tiltZero;
-  M.sw = -wrap(O.yaw - yawZero);   // turning right is positive
-  // Sharp/flat score: twist and swing add up, each as a share of its own reach. 1 or more = sharp, -1 or less = flat.
-  M.av = M.tw / S.twist + (S.useSwing ? M.sw / S.swing : 0);
   // Octave down is measured from your level too, but never asks you to point below about level with the floor
   const dn = clamp(S.tiltZero - 2, 6, S.tilt);
-  const acc = zone(M.av, M.acc, -1, 1, TWIST_HYST / 8);
-  // Octave score: tilt as a share of its reach, doubled by a long swipe. 1 or more = up, -1 or less = down.
-  const t = M.tl * (1 + (S.useReach ? M.boost : 0));
-  M.ov = t >= 0 ? t / S.tilt : t / dn;
-  const oct = zone(M.ov, M.oct, -1, 1, TILT_HYST / S.tilt);
+  const acc = zone(M.tw, M.acc, -S.twist, S.twist, TWIST_HYST);
+  const oct = zone(M.tl, M.oct, -dn, S.tilt, TILT_HYST);
   if (acc !== M.acc || oct !== M.oct) { M.acc = acc; M.oct = oct; update(); }
 }
 let sensorApi = null;
@@ -230,7 +215,7 @@ addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 const needsPerm = !!(window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission);
 const askMotion = () => needsPerm ? DeviceOrientationEvent.requestPermission().catch(() => {}) : Promise.resolve();
-function setLevel() { if (!O.got) return; S.rollZero = O.roll; yawZero = O.yaw; S.tiltZero = clamp(O.elev, -10, 75); save(); M.acc = 0; M.oct = 0; feed({}); }
+function setLevel() { if (!O.got) return; S.rollZero = O.roll; S.tiltZero = clamp(O.elev, -10, 75); save(); M.acc = 0; M.oct = 0; feed({}); }
 
 /* ===== Meters at the bottom. With no motion sensors they become tap switches. ===== */
 let manual = false;
@@ -250,8 +235,8 @@ function hudDraw() {
     dot.hidden = manual || !O.got;
     dot.style.left = clamp(50 + (v / reach) * (100 / 6), 3, 97) + '%';   // the zone edges sit at the thirds
   };
-  put($('hTw'), $('dTw'), $('mTw'), M.acc, M.av, 1);
-  put($('hTl'), $('dTl'), $('mTl'), M.oct, M.ov, 1);
+  put($('hTw'), $('dTw'), $('mTw'), M.acc, M.tw, S.twist);
+  put($('hTl'), $('dTl'), $('mTl'), M.oct, M.tl, S.tilt);
 }
 
 /* ===== Sound: one voice built at Start and never stopped, so a note is just a gain change ===== */
@@ -361,7 +346,6 @@ pad.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch') try { pad.setPointerCapture(e.pointerId); } catch (x) {}
   thumb = {id: e.pointerId, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY};
   layout();                                                 // follow mode: the press is the rest spot
-  if (O.got) { yawZero = O.yaw; feed({}); }                 // swing starts from wherever you're pointing now
   ray = rayAt(e.clientX, e.clientY);                        // fixed mode: landing right in a ray plays at once
   update();
   $('upd').hidden = true;
@@ -371,11 +355,8 @@ pad.addEventListener('pointermove', e => {
   thumb.x = e.clientX; thumb.y = e.clientY;
   const r = rayAt(e.clientX, e.clientY);
   if (r !== ray) { ray = r; update(); }
-  // Long swipe: from 2.4 to 3.6 rest-circle radii out, the tilt counts up to double
-  const b = clamp((Math.hypot(e.clientX - geo.cx, e.clientY - geo.cy) / geo.r0 - REACH_IN) / (REACH_FULL - REACH_IN), 0, 1);
-  if (Math.abs(b - M.boost) > 0.02 || (b !== M.boost && (b === 0 || b === 1))) { M.boost = b; if (O.got) feed({}); }
 });
-const lift = e => { if (!thumb || e.pointerId !== thumb.id) return; thumb = null; ray = -1; M.boost = 0; update(); layout(); if (O.got) feed({}); };
+const lift = e => { if (!thumb || e.pointerId !== thumb.id) return; thumb = null; ray = -1; update(); layout(); };
 pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
 // Keep Chrome's long-press, selection, magnifier and menus off the instrument
 ['touchstart', 'touchmove', 'touchend'].forEach(t => pad.addEventListener(t, e => e.preventDefault(), {passive: false}));
@@ -393,11 +374,11 @@ $('cLevel').addEventListener('click', setLevel);
 octUI();
 
 /* ===== Settings sheet ===== */
-const fmt = {swing: v => v + '°', twist: v => v + '°', tilt: v => v + '°', rest: v => Math.round(v * 100) + '%', cy: v => Math.round(v * 100) + '%', vol: v => Math.round(v * 100) + '%'};
-const SL = {sSwing: 'swing', sTwist: 'twist', sTilt: 'tilt', sRest: 'rest', sCy: 'cy', sVol: 'vol'};
+const fmt = {twist: v => v + '°', tilt: v => v + '°', rest: v => Math.round(v * 100) + '%', cy: v => Math.round(v * 100) + '%', vol: v => Math.round(v * 100) + '%'};
+const SL = {sTwist: 'twist', sTilt: 'tilt', sRest: 'rest', sCy: 'cy', sVol: 'vol'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
-  $('sCh').value = S.ch; $('sUseSwing').value = S.useSwing ? '1' : '0'; $('sUseReach').value = S.useReach ? '1' : '0'; $('sFollow').value = S.follow ? '1' : '0';
+  $('sCh').value = S.ch; $('sFollow').value = S.follow ? '1' : '0';
 }
 for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   S[k] = +e.target.value;
@@ -406,8 +387,6 @@ for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   save(); setUI();
 });
 $('sCh').addEventListener('change', e => { midiOff(); S.ch = clamp(+e.target.value || 1, 1, 16); save(); setUI(); sendProgram(); });
-$('sUseReach').addEventListener('change', e => { S.useReach = +e.target.value; save(); });
-$('sUseSwing').addEventListener('change', e => { S.useSwing = +e.target.value; save(); });
 $('sFollow').addEventListener('change', e => { S.follow = +e.target.value; save(); layout(); });
 $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
 $('bZero').addEventListener('click', setLevel);
@@ -417,7 +396,7 @@ setInterval(() => {
   if ($('sheet').hidden) return;
   const name = src === 'sensor' ? 'gyro sensor' : src ? 'orientation events' : 'none (the bars at the bottom are switches)';
   $('sDbg').textContent = `motion: ${name} · ${rate}/s` + (apiErr ? ` · sensor API: ${apiErr}` : '')
-    + (O.got ? ` · up ${Math.round(O.elev)}° (level ${Math.round(S.tiltZero)}°) · twist ${Math.round(M.tw)}° · swing ${Math.round(M.sw)}°` : '')
+    + (O.got ? ` · up ${Math.round(O.elev)}° (level ${Math.round(S.tiltZero)}°) · twist ${Math.round(M.tw)}°` : '')
     + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
 }, 250);
 
@@ -499,11 +478,6 @@ function draw() {
     c.globalAlpha = 0.85; c.fillText(M.acc ? ACC[M.acc] : '♮', cx, cy - r0 * 0.12);
     c.font = `700 ${Math.round(r0 * 0.2)}px Archivo, sans-serif`;
     c.fillStyle = '#958fab'; c.fillText(M.oct > 0 ? '8va ▲' : M.oct < 0 ? '8va ▼' : 'rest', cx, cy + r0 * 0.42); c.globalAlpha = 1;
-  }
-  // Long swipe ring: past it, tilt counts double
-  if (S.useReach && thumb) {
-    c.strokeStyle = `rgba(244,239,230,${0.18 + M.boost * 0.5})`; c.lineWidth = 1.5; c.setLineDash([3, 7]);
-    c.beginPath(); c.arc(cx, cy, r0 * REACH_IN, 0, 7); c.stroke(); c.setLineDash([]);
   }
   // Where the thumb is
   if (thumb) {
