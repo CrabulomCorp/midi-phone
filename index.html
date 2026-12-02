@@ -80,7 +80,7 @@ button:active{background:var(--ink);color:var(--bg)}
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v9</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v10</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
@@ -140,7 +140,7 @@ button:active{background:var(--ink);color:var(--bg)}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 9;
+const VERSION = 10;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -156,8 +156,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 /* ===== Mapping: edit these to try other layouts ===== */
 // Grid rows top to bottom, columns left to right. null = empty cell (falls back to the note above it).
 const LAYOUT = [
-  ['A', 'D', 'F'],
-  ['B', 'E', 'G'],
+  ['A', 'E', 'F'],
+  ['B', 'D', 'G'],
   ['C', null, null],
 ];
 // MIDI note for each letter. A and B sit below C so sweeping column by column climbs A3 B3 C4 D4 E4 F4 G4.
