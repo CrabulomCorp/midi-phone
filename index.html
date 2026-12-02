@@ -58,7 +58,13 @@ button,select,input{font:inherit;color:inherit}
 button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
 button:active{background:var(--ink);color:var(--bg)}
 .oct{display:flex;align-items:center;gap:6px;margin-left:auto}
-.oct b{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;padding:0 12px;color:var(--dim)}
+.seg button.on{background:var(--ink);color:var(--bg);font-weight:700}
+footer button{padding:0 11px}
+@media(max-width:380px){footer{gap:5px}footer button,.seg button{padding:0 8px}.oct{gap:3px}}
+.oct button{min-width:40px}
+.oct b{min-width:1.8em;text-align:center;font-variant-numeric:tabular-nums}
 .sheet{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 92%,transparent);display:grid;place-items:center;padding:20px max(16px,env(safe-area-inset-left,0px));z-index:5;overflow:auto}
 .card{width:min(460px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:grid;gap:12px}
 .card h2{font:900 28px/1.05 Archivo,sans-serif;letter-spacing:-.02em;margin:0}
@@ -80,7 +86,7 @@ button:active{background:var(--ink);color:var(--bg)}
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v10</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v11</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
@@ -102,8 +108,9 @@ button:active{background:var(--ink);color:var(--bg)}
   </div>
   <footer>
     <button id="bCenter">Recenter</button>
-    <button id="bSet">Settings</button>
-    <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal">Oct 0</b><button id="oUp" aria-label="Octave up">+</button></div>
+    <div class="seg" role="group" aria-label="Columns"><button id="mPoint">Point</button><button id="mTwist">Twist</button></div>
+    <button id="bSet" aria-label="Settings">More</button>
+    <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal" aria-label="Octave">0</b><button id="oUp" aria-label="Octave up">+</button></div>
   </footer>
 </div>
 
@@ -111,7 +118,7 @@ button:active{background:var(--ink);color:var(--bg)}
 <div class="sheet" id="start">
   <div class="card">
     <h2>Point, then press</h2>
-    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column.</p>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column. Switch to <b>Twist</b> at the bottom to pick columns by rolling the phone instead; then sideways thumb slides give vibrato.</p>
     <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
     <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
     <button class="go" id="bGo">Start playing</button>
@@ -140,7 +147,7 @@ button:active{background:var(--ink);color:var(--bg)}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 10;
+const VERSION = 11;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -511,7 +518,7 @@ function status() {
   $('cSynth').className = 'chip' + (+S.synth ? ' on' : ''); $('cSynth').textContent = +S.synth ? 'Synth' : 'Synth off';
 }
 $('bCenter').addEventListener('click', recenter);
-const octUI = () => { $('oVal').textContent = 'Oct ' + (S.octave > 0 ? '+' : '') + S.octave; };
+const octUI = () => { $('oVal').textContent = (S.octave > 0 ? '+' : '') + S.octave; };
 $('oUp').addEventListener('click', () => { S.octave = clamp(S.octave + 1, -3, 3); octUI(); save(); });
 $('oDn').addEventListener('click', () => { S.octave = clamp(S.octave - 1, -3, 3); octUI(); save(); });
 
@@ -523,7 +530,7 @@ $('bClose').addEventListener('click', () => {
   if (+S.synth === 0) synthOff();
   const sel = $('sOut').value; if (midi) { out = midi.outputs.get(sel) || null; S.out = sel; }
   $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
-  recenter(); save(); status(); $('set').hidden = true;
+  recenter(); save(); status(); modeUI(); $('set').hidden = true;
 });
 
 /* ===== Draw loop ===== */
@@ -543,7 +550,12 @@ function frame() {
   $('mRoll').style.width = Math.abs(mod) * 100 + '%'; $('tRoll').textContent = Math.round(mod * 100);
   requestAnimationFrame(frame);
 }
-octUI(); status(); $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
+function modeUI() { $('mPoint').classList.toggle('on', S.colAxis === 'yaw'); $('mTwist').classList.toggle('on', S.colAxis !== 'yaw');
+  $('lRoll').firstChild.textContent = S.colAxis === 'yaw' ? (S.rollMode === 'filter' ? 'Filter' : 'Vibrato') : (S.rollMode === 'filter' ? 'Filter (slide)' : 'Vibrato (slide)'); }
+function setMode(m) { S.colAxis = m; save(); recenter(); modeUI(); }
+$('mPoint').addEventListener('click', () => setMode('yaw'));
+$('mTwist').addEventListener('click', () => setMode('roll'));
+octUI(); modeUI(); status();
 requestAnimationFrame(frame);
 }
 </script>
