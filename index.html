@@ -283,10 +283,10 @@ addEventListener('devicemotion', e => {
 });
 function velocity(pressure) {
   if (S.velSens <= 0) return 100;
-  const t = performance.now(), recent = acc.filter(s => s[0] > t - 110);
-  if (recent.length) { const pk = Math.max(...recent.map(s => s[1])); return Math.round(clamp(35 + pk * S.velSens, 20, 127)); }
+  const t = performance.now(), recent = acc.filter(s => s[0] > t - 60);
+  if (recent.length) { const pk = Math.max(...recent.map(s => s[1])); if (pk > 1.5) return Math.round(clamp(35 + pk * S.velSens, 20, 127)); }
   if (pressure && pressure !== 0.5) return Math.round(clamp(30 + pressure * 97, 20, 127));
-  return 100;
+  return 96;
 }
 
 /* ===== MIDI ===== */
@@ -319,10 +319,10 @@ function synthOn(n, vel) {
   [o, o2, lfo].forEach(x => x.start(t));
   V = {o, o2, f, g, lg, lfo, base: f.frequency.value};
 }
-function synthOff() {
+function synthOff(tc = 0.06) {
   if (!V) return; const t = ac.currentTime, v = V; V = null;
-  v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, 0.06);
-  [v.o, v.o2, v.lfo].forEach(x => x.stop(t + 0.5));
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.setTargetAtTime(0, t, tc);
+  [v.o, v.o2, v.lfo].forEach(x => x.stop(t + tc * 8));
 }
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -337,9 +337,22 @@ function attack(y, pressure) {
     midiSend([0xE0 | ch(), 0, 64]); bendSemi = 0;
     play.rollAt = O.roll; play.armed = true;
     retarget();
+    const me = play;
+    if (acc.length && S.velSens > 0) setTimeout(() => {
+      if (play !== me || !V) return;
+      const v2 = velocity(pressure); if (v2 <= vel) return;
+      vel = v2; const pk = 0.06 + (vel / 127) * 0.22;
+      V.g.gain.cancelScheduledValues(ac.currentTime); V.g.gain.setTargetAtTime(pk * 0.75, ac.currentTime, 0.02);
+    }, 40);
   };
-  if (acc.length && S.velSens > 0) setTimeout(go, S.velDelay); else go();
+  flushOff();
+  if (ac && ac.state !== 'running') ac.resume();
+  go();   // sound instantly on touch-down; velocity uses the motion data already in hand
 }
+// A quick tap still gets a short, audible note: MIDI note-off waits until MIN_TAP_MS and the synth rings out.
+const MIN_TAP_MS = 150;
+let pendingOff = null;
+function flushOff() { if (pendingOff) { clearTimeout(pendingOff.t); midiSend([0x80 | ch(), pendingOff.n, 0]); pendingOff = null; } }
 function retarget() {
   if (!play || !play.armed) return;
   const l = letterAt(row, col);
@@ -352,11 +365,15 @@ function retarget() {
   cur = n; synthOn(n, vel);
   if (bendSemi && V) { const c = bendSemi * 100; V.o.detune.value = c; V.o2.detune.value = c - 1200; }
 }
-function release() {
-  if (cur != null) midiSend([0x80 | ch(), cur, 0]);
+function release(heldMs) {
+  const tap = heldMs < MIN_TAP_MS;
+  if (cur != null) {
+    if (tap) { const n = cur; pendingOff = {n, t: setTimeout(() => { if (pendingOff && pendingOff.n === n) { midiSend([0x80 | ch(), n, 0]); pendingOff = null; } }, MIN_TAP_MS - heldMs)}; }
+    else midiSend([0x80 | ch(), cur, 0]);
+  }
   midiSend([0xB0 | ch(), S.rollMode === 'filter' ? 74 : 1, S.rollMode === 'filter' ? 64 : 0]);
   midiSend([0xE0 | ch(), 0, 64]);
-  synthOff(); cur = null; bendSemi = 0; mod = 0;
+  synthOff(tap ? 0.18 : 0.06); cur = null; bendSemi = 0; mod = 0;
 }
 function setBend(dy) {
   const d = Math.abs(dy) < 10 ? 0 : dy - Math.sign(dy) * 10;
@@ -397,7 +414,7 @@ function ring(cls, e) {
 pad.addEventListener('pointerdown', e => {
   e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {}
   if (!started) return;
-  if (!play) { play = {id: e.pointerId, y0: e.clientY, x0: e.clientX, el: ring('', e)}; attack(e.clientY, e.pressure); }
+  if (!play) { play = {id: e.pointerId, t0: performance.now(), y0: e.clientY, x0: e.clientX, el: ring('', e)}; attack(e.clientY, e.pressure); }
   else if (!two) {
     const b = pad.getBoundingClientRect();
     two = {id: e.pointerId, el: ring('two', e)}; octShift = e.clientY < b.top + b.height / 2 ? 1 : -1; retarget();
@@ -407,7 +424,7 @@ pad.addEventListener('pointermove', e => {
   if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (play.armed) { setBend(e.clientY - play.y0); modFromSlide(e.clientX - play.x0); } }
 });
 const up = e => {
-  if (play && e.pointerId === play.id) { play.el.remove(); play = null; release(); }
+  if (play && e.pointerId === play.id) { play.el.remove(); const held = performance.now() - play.t0; play = null; release(held); }
   else if (two && e.pointerId === two.id) { two.el.remove(); two = null; octShift = 0; if (play) retarget(); }
 };
 pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
