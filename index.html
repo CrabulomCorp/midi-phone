@@ -104,24 +104,49 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 .sens span{flex:1 1 12em}
 .sens code{font:500 13px ui-monospace,monospace;overflow-wrap:anywhere;color:var(--ink)}
 .sens button{min-height:36px;padding:0 12px;background:var(--hot);color:var(--bg);border-color:var(--hot);font-weight:700}
+/* v18 layout: one column, play pad takes all spare height */
+.app{display:flex;flex-direction:column;gap:8px}
+.app>*{flex:none}
+.pad{flex:1 1 auto;min-height:220px}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px;height:clamp(120px,21vh,170px)}
+.top .grid{height:100%}
+.cell{font-size:clamp(18px,5.5vw,28px);border-radius:10px}
+.cell sub{display:none}
+.readout{grid-template-columns:1fr;align-content:center;gap:6px}
+.note{font-size:clamp(44px,14vw,66px)}
+.m{grid-template-columns:3.6em minmax(0,1fr) 2.4em;font-size:12px;gap:6px}
+.sens{padding:4px 10px}
+.band span:first-child{font-size:38px}
+.band{font-size:16px}
+#cal{display:block;padding:0}
+#cal .card{position:fixed;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 8px);width:auto;max-width:528px;margin:0 auto;overflow:auto;padding:14px;gap:8px}
+#cal h2{font-size:22px}
+#cal .mini button{min-height:38px;font-size:18px}
+button.chip{min-height:0;border-radius:99px;padding:4px 10px;background:transparent}
+button.chip.on{background:var(--ink)}
+.oct button{min-width:36px;padding:0 6px}
+footer{gap:6px}
+#calCap{position:fixed;z-index:6;border-radius:18px;font-size:26px}
 </style>
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v17</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v18</small></h1>
     <span class="chip" id="cSens">Sensors</span>
+    <button class="chip" id="cTune">Tune</button>
     <button class="chip" id="cCal" hidden>My zones</button>
     <span class="chip" id="cMidi">MIDI</span>
     <select class="chip on" id="cSound" aria-label="Sound"><option value="synth">Synth</option><option value="trumpet">Trumpet</option><option value="off">Sound off</option></select>
   </header>
   <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><code id="sDbg">source none</code><button id="bEnable" hidden>Enable motion</button></div>
-  <div class="reach" aria-label="How far to move">
+  <div class="reach" id="reach" aria-label="How far to move" hidden>
     <label>Low row <b id="vLow"></b><input type="range" id="rLow" min="-20" max="40" step="1"></label>
     <label>Row size <b id="vRow"></b><input type="range" id="rRow" min="8" max="45" step="1"></label>
     <label>Twist <b id="vCol"></b><input type="range" id="rCol" min="5" max="45" step="1"></label>
     <label>Swing <b id="vSw"></b><input type="range" id="rSw" min="8" max="50" step="1"></label>
   </div>
   <div class="ostrip"><button class="tog" id="bSwing">Swing octave</button><div class="olev" id="olev"><i>−2</i><i>−1</i><i>0</i><i>+1</i><i>+2</i></div><button class="tog" id="bEndless">Endless</button></div>
+  <div class="top">
   <div class="grid" id="grid" aria-label="Aim grid"></div>
   <div class="readout">
     <div class="note idle" id="note">–</div>
@@ -130,6 +155,7 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
       <div class="m">Bend<div class="bar bi"><i id="mBend"></i></div><b id="tBend">0</b></div>
       <div class="m" id="lRoll">Vibrato<div class="bar"><i id="mRoll"></i></div><b id="tRoll">0</b></div>
     </div>
+  </div>
   </div>
   <div class="pad" id="pad">
     <div class="band sharp" data-a="1"><span>♯</span><span>Sharp</span></div>
@@ -161,10 +187,10 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
     <p id="calHint">Hold the phone where this note feels natural, then tap Capture.</p>
     <div class="mini" id="calGrid"></div>
     <code id="calLive">–</code>
-    <button class="go" id="calCap">Capture</button>
     <div class="btns"><button id="calReset">Reset to default</button><button id="calDone">Done</button></div>
-    <p class="note-s">Tap any cell above to redo just that one. Your zones are saved separately for Twist and Point.</p>
+    <p class="note-s">Tap a cell to redo just that one. Twist and Point keep separate zones.</p>
   </div>
+  <button class="go" id="calCap">Capture</button>
 </div>
 <div class="sheet" id="set" hidden>
   <div class="card">
@@ -186,7 +212,7 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 17;
+const VERSION = 18;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -346,8 +372,16 @@ function calOpen() {
   if (!S.cal) S.cal = {};
   if (!S.cal[S.colAxis]) S.cal[S.colAxis] = Array(9).fill(null);
   calAt = SNAKE.find(i => !S.cal[S.colAxis][i]); if (calAt == null) calAt = SNAKE[0];
-  $('cal').hidden = false; calUI();
+  $('cal').hidden = false; calUI(); placeCap();
 }
+// The Capture button sits exactly where the play pad is, so your grip matches real playing.
+function placeCap() {
+  if ($('cal').hidden) return;
+  const b = pad.getBoundingClientRect(), c = $('calCap').style;
+  c.left = b.left + 'px'; c.top = b.top + 'px'; c.width = b.width + 'px'; c.height = b.height + 'px';
+  $('cal').querySelector('.card').style.maxHeight = Math.max(160, b.top - 16) + 'px';
+}
+addEventListener('resize', placeCap);
 function calUI() {
   const pts = S.cal[S.colAxis], n = i => LAYOUT[Math.floor(i / 3)][i % 3];
   $('calGrid').innerHTML = pts.map((p, i) => `<button data-i="${i}" class="${p ? 'done' : ''}${i === calAt ? ' now' : ''}">${n(i)[0]}<sub style="font-size:.5em">${n(i).slice(1)}</sub></button>`).join('');
@@ -724,6 +758,9 @@ $('cSound').addEventListener('change', e => { S.sound = e.target.value; if (S.so
 const swUI = () => $('bSwing').classList.toggle('on', !!+S.swing);
 $('bSwing').addEventListener('click', () => { S.swing = +S.swing ? 0 : 1; save(); swUI(); });
 $('bCal').addEventListener('click', calOpen);
+const tuneUI = () => { $('reach').hidden = !+S.tune; $('cTune').classList.toggle('on', !!+S.tune); };
+$('cTune').addEventListener('click', () => { S.tune = +S.tune ? 0 : 1; save(); tuneUI(); placeCap(); });
+tuneUI();
 $('cCal').addEventListener('click', () => { S.useCal = +S.useCal ? 0 : 1; save(); calChip(); });
 octUI(); modeUI(); endUI(); reachUI(); swUI(); calChip(); status();
 requestAnimationFrame(frame);
