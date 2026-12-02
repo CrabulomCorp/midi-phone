@@ -71,6 +71,13 @@ footer button{padding:0 11px}
 .card h2{font:900 28px/1.05 Archivo,sans-serif;letter-spacing:-.02em;margin:0}
 .card p{margin:0;color:var(--dim);font-size:15px}
 .card p b{color:var(--ink);font-weight:700}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.mini button{min-height:52px;font:900 22px Archivo,sans-serif;color:var(--dim);position:relative}
+.mini button.done{color:var(--ink);background:color-mix(in srgb,var(--hot) 22%,var(--panel))}
+.mini button.now{outline:3px solid var(--hot);outline-offset:-3px;color:var(--ink)}
+.mini button.done::after{content:'✓';position:absolute;top:4px;right:7px;font-size:12px;color:var(--hot)}
+.btns{display:flex;gap:8px}.btns button{flex:1}
+#calLive{font:500 13px ui-monospace,monospace;color:var(--dim)}
 .go{background:var(--hot);color:var(--bg);border-color:var(--hot);font-weight:900;font-size:18px;min-height:54px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
 .row input[type=number]{width:5.5em;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
@@ -101,8 +108,9 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v16</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v17</small></h1>
     <span class="chip" id="cSens">Sensors</span>
+    <button class="chip" id="cCal" hidden>My zones</button>
     <span class="chip" id="cMidi">MIDI</span>
     <select class="chip on" id="cSound" aria-label="Sound"><option value="synth">Synth</option><option value="trumpet">Trumpet</option><option value="off">Sound off</option></select>
   </header>
@@ -147,9 +155,21 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
   </div>
 </div>
 
+<div class="sheet" id="cal" hidden>
+  <div class="card">
+    <h2 id="calTitle">Aim for C</h2>
+    <p id="calHint">Hold the phone where this note feels natural, then tap Capture.</p>
+    <div class="mini" id="calGrid"></div>
+    <code id="calLive">–</code>
+    <button class="go" id="calCap">Capture</button>
+    <div class="btns"><button id="calReset">Reset to default</button><button id="calDone">Done</button></div>
+    <p class="note-s">Tap any cell above to redo just that one. Your zones are saved separately for Twist and Point.</p>
+  </div>
+</div>
 <div class="sheet" id="set" hidden>
   <div class="card">
     <h2>Settings</h2>
+    <button id="bCal">Calibrate my zones…</button>
     <label class="row">MIDI output<select id="sOut"><option value="">None</option></select></label>
     <label class="row">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
     <label class="row">Synth wave<select id="sWave"><option>sawtooth</option><option>triangle</option><option>square</option><option>sine</option></select></label>
@@ -166,7 +186,7 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 16;
+const VERSION = 17;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -301,8 +321,63 @@ let nullAlpha = 0;
 addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.roll = O.roll; C.set = true; if (O.got) aimFromSensors(); }
+/* ===== Calibration: your own captured aim points define the zones (nearest point wins) ===== */
+const SNAKE = [0, 3, 6, 7, 4, 1, 2, 5, 8];        // capture order, as grid indices: C D E F G A B C D
+const CAL_HYST = 3;                                  // degrees closer the new point must be before switching
+const axisX = () => S.colAxis === 'yaw' ? -wrap(O.yaw - C.yaw) : wrap(O.roll - C.roll);   // + = right
+const calPts = () => (S.cal && S.cal[S.colAxis]) || [];
+const calReady = () => { const p = calPts(); return p.length === 9 && p.every(Boolean); };
+const calActive = () => !!+S.useCal && !S.endless && calReady();
+let se = 0, sx = 0, calIdx = 4;
+function calPick() {
+  const pts = calPts(), k = clamp(+S.smooth || 0, 0, 0.95);
+  se = se * k + O.elev * (1 - k); sx = sx * k + axisX() * (1 - k);
+  const d = pts.map(p => Math.hypot(se - p[0], sx - p[1]));
+  let best = 0; d.forEach((v, i) => { if (v < d[best]) best = i; });
+  if (best !== calIdx && d[best] < d[calIdx] - CAL_HYST) calIdx = best;
+  row = Math.floor(calIdx / 3); col = calIdx % 3;
+  const p = pts[calIdx];
+  rowF = row - clamp((se - p[0]) / 30, -0.45, 0.45); colF = col + clamp((sx - p[1]) / 30, -0.45, 0.45);
+  if (play) retarget();
+}
+let calAt = -1;
+function calOpen() {
+  $('set').hidden = true; recenter();
+  if (!S.cal) S.cal = {};
+  if (!S.cal[S.colAxis]) S.cal[S.colAxis] = Array(9).fill(null);
+  calAt = SNAKE.find(i => !S.cal[S.colAxis][i]); if (calAt == null) calAt = SNAKE[0];
+  $('cal').hidden = false; calUI();
+}
+function calUI() {
+  const pts = S.cal[S.colAxis], n = i => LAYOUT[Math.floor(i / 3)][i % 3];
+  $('calGrid').innerHTML = pts.map((p, i) => `<button data-i="${i}" class="${p ? 'done' : ''}${i === calAt ? ' now' : ''}">${n(i)[0]}<sub style="font-size:.5em">${n(i).slice(1)}</sub></button>`).join('');
+  const left = pts.filter(p => !p).length;
+  $('calTitle').textContent = calAt >= 0 ? 'Aim for ' + n(calAt) : 'All set';
+  $('calHint').textContent = calAt >= 0 ? `Hold the phone where ${n(calAt)} feels natural, then tap Capture. ${left ? left + ' left.' : ''}`
+    : 'Your zones are in use. Tap a cell to redo it, or Done.';
+  $('calCap').hidden = calAt < 0; $('calCap').textContent = calAt >= 0 ? 'Capture ' + n(calAt) : '';
+}
+$('calGrid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { calAt = +b.dataset.i; calUI(); } });
+$('calCap').addEventListener('click', () => {
+  if (!O.got) { $('calHint').textContent = 'No motion sensor data yet. Calibration needs the sensors working.'; return; }
+  const pts = S.cal[S.colAxis];
+  pts[calAt] = [Math.round(O.elev * 10) / 10, Math.round(axisX() * 10) / 10];
+  const next = SNAKE.find(i => !pts[i]);
+  calAt = next == null ? -1 : next;
+  if (calReady()) S.useCal = 1;
+  save(); calUI(); calChip();
+});
+$('calReset').addEventListener('click', () => { S.cal[S.colAxis] = Array(9).fill(null); S.useCal = 0; calAt = SNAKE[0]; save(); calUI(); calChip(); });
+$('calDone').addEventListener('click', () => { $('cal').hidden = true; calChip(); });
+function calChip() {
+  const c = $('cCal'); c.hidden = !calReady();
+  c.className = 'chip' + (calActive() ? ' on' : ''); c.textContent = calActive() ? 'My zones' : (S.endless && +S.useCal ? 'My zones (off in Endless)' : 'My zones off');
+}
+setInterval(() => { if (!$('cal').hidden) $('calLive').textContent = O.got ? `up ${Math.round(O.elev)}° · ${S.colAxis === 'yaw' ? 'swing' : 'twist'} ${Math.round(axisX())}° right` : 'waiting for sensors…'; }, 150);
+
 function aimFromSensors() {
   if (!C.set) return;
+  if (calActive()) { calPick(); pickSwing(); if (play) modFromRoll(); return; }
   // Rows are measured from the horizon, not from Recenter: below lowEdge = bottom row,
   // lowEdge..lowEdge+rowDeg = middle row, above that = top row.
   const rt = 1 - (O.elev - (S.lowEdge + S.rowDeg / 2)) / S.rowDeg;
@@ -587,7 +662,7 @@ $('bGo').addEventListener('click', async () => {
 });
 function status() {
   $('cSens').className = 'chip' + (O.got ? ' on' : ''); $('cSens').textContent = O.got ? 'Sensors' : (sim ? 'Drag to aim' : 'Sensors');
-  $('cMidi').className = 'chip' + (out ? ' on' : ''); $('cMidi').textContent = out ? 'MIDI: ' + out.name.slice(0, 14) : 'No MIDI';
+  $('cMidi').className = 'chip' + (out ? ' on' : ''); $('cMidi').textContent = out ? 'MIDI: ' + out.name.slice(0, 10) : 'No MIDI'; $('cMidi').hidden = !out;
   $('cSound').value = S.sound; $('cSound').className = 'chip' + (S.sound !== 'off' ? ' on' : '');
 }
 $('bCenter').addEventListener('click', recenter);
@@ -629,11 +704,11 @@ function frame() {
 }
 function modeUI() { $('mPoint').classList.toggle('on', S.colAxis === 'yaw'); $('mTwist').classList.toggle('on', S.colAxis !== 'yaw');
   $('lRoll').firstChild.textContent = S.colAxis === 'yaw' ? (S.rollMode === 'filter' ? 'Filter' : 'Vibrato') : (S.rollMode === 'filter' ? 'Filter' : 'Vibrato'); }
-function setMode(m) { S.colAxis = m; save(); recenter(); modeUI(); }
+function setMode(m) { S.colAxis = m; save(); recenter(); modeUI(); calChip(); }
 $('mPoint').addEventListener('click', () => setMode('yaw'));
 $('mTwist').addEventListener('click', () => setMode('roll'));
 const endUI = () => $('bEndless').classList.toggle('on', !!+S.endless);
-$('bEndless').addEventListener('click', () => { S.endless = +S.endless ? 0 : 1; if (!S.endless) col = clamp(col, 0, 2); save(); endUI(); });
+$('bEndless').addEventListener('click', () => { S.endless = +S.endless ? 0 : 1; if (!S.endless) col = clamp(col, 0, 2); save(); endUI(); calChip(); });
 // Reach sliders: degrees you must move from center to leave the middle zone (a zone is twice that wide).
 function reachUI() {
   $('rRow').value = S.rowDeg; $('vRow').textContent = S.rowDeg + '°';
@@ -648,7 +723,9 @@ $('rSw').addEventListener('input', e => { S.swingReach = +e.target.value; reachU
 $('cSound').addEventListener('change', e => { S.sound = e.target.value; if (S.sound === 'off') synthOff(); sendProgram(); save(); status(); });
 const swUI = () => $('bSwing').classList.toggle('on', !!+S.swing);
 $('bSwing').addEventListener('click', () => { S.swing = +S.swing ? 0 : 1; save(); swUI(); });
-octUI(); modeUI(); endUI(); reachUI(); swUI(); status();
+$('bCal').addEventListener('click', calOpen);
+$('cCal').addEventListener('click', () => { S.useCal = +S.useCal ? 0 : 1; save(); calChip(); });
+octUI(); modeUI(); endUI(); reachUI(); swUI(); calChip(); status();
 requestAnimationFrame(frame);
 }
 </script>
