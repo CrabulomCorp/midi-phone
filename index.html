@@ -1,0 +1,447 @@
+<title>MIDI Phone</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a playable instrument, one visual world
+   IDEA a hardware synth faceplate: a lit target grid above, a touch strip below
+   PICTURE the 3x3 aim grid with a live crosshair and the big note readout
+   COLOUR deep bottle green ground, cream ink, tomato for sharp, sky for flat
+   TYPE Archivo 900 for the note, Archivo 500 for labels
+   LAYOUT one screen, column: status, grid, readout, play pad, controls */
+:root{color-scheme:dark;--bg:#0e231f;--panel:#15322c;--line:#2b5249;--ink:#f3ecd9;--dim:#9db5ab;--sharp:#ff5a36;--flat:#6cc4ff;--nat:#f3ecd9;--hot:#ffd23f}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.4 Archivo,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+.app{height:100%;max-width:560px;margin:0 auto;display:grid;grid-template-rows:auto minmax(0,1fr) auto minmax(0,1.15fr) auto;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 10px) max(16px,env(safe-area-inset-left,0px))}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 0}
+.chip{font-size:13px;padding:4px 9px;border-radius:99px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.chip.on{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+.grid{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:6px;touch-action:none}
+.cell{border-radius:12px;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center;font:900 clamp(22px,7vw,38px)/1 Archivo,sans-serif;color:var(--dim);transition:background .08s,color .08s}
+.cell.empty{background:transparent;border-style:dashed;color:transparent}
+.cell.lit{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cell.lit.playing{background:var(--hot);border-color:var(--hot)}
+.aim{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:3px solid var(--hot);box-shadow:0 0 0 3px var(--bg);pointer-events:none;left:50%;top:50%}
+.readout{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;align-items:center}
+.note{font:900 clamp(56px,18vw,88px)/.9 Archivo,sans-serif;letter-spacing:-.03em;min-width:2.3ch;font-variant-numeric:tabular-nums}
+.note.idle{color:var(--line)}
+.meters{display:grid;gap:6px}
+.m{display:grid;grid-template-columns:4.2em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+.m b{font-weight:500;text-align:right;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--panel);position:relative;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;left:0;background:var(--ink);border-radius:4px}
+.bar.bi i{left:50%}
+.pad{position:relative;border-radius:18px;overflow:hidden;display:grid;grid-template-rows:var(--accrows);touch-action:none;border:1px solid var(--line)}
+.band{display:flex;align-items:center;justify-content:space-between;padding:0 18px;font:700 15px Archivo,sans-serif;color:var(--dim)}
+.band span:first-child{font:900 30px/1 Archivo,sans-serif}
+.band.sharp{background:color-mix(in srgb,var(--sharp) 16%,var(--bg))}
+.band.nat{background:var(--panel)}
+.band.flat{background:color-mix(in srgb,var(--flat) 16%,var(--bg))}
+.band.sharp span:first-child{color:var(--sharp)}
+.band.flat span:first-child{color:var(--flat)}
+.band.act.sharp{background:var(--sharp);color:var(--bg)}
+.band.act.nat{background:var(--nat);color:var(--bg)}
+.band.act.flat{background:var(--flat);color:var(--bg)}
+.band.act span{color:var(--bg)!important}
+.touch{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:3px solid var(--hot);pointer-events:none}
+.touch.two{border-color:var(--ink);border-style:dashed}
+footer{display:flex;gap:8px;align-items:center}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:active{background:var(--ink);color:var(--bg)}
+.oct{display:flex;align-items:center;gap:6px;margin-left:auto}
+.oct b{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums}
+.sheet{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 92%,transparent);display:grid;place-items:center;padding:20px max(16px,env(safe-area-inset-left,0px));z-index:5;overflow:auto}
+.card{width:min(460px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:grid;gap:12px}
+.card h2{font:900 28px/1.05 Archivo,sans-serif;letter-spacing:-.02em;margin:0}
+.card p{margin:0;color:var(--dim);font-size:15px}
+.card p b{color:var(--ink);font-weight:700}
+.go{background:var(--hot);color:var(--bg);border-color:var(--hot);font-weight:900;font-size:18px;min-height:54px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.row input[type=number]{width:5.5em;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.row select{font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);max-width:14em}
+.note-s{font-size:13px;color:var(--dim)}
+.app{grid-template-rows:auto auto minmax(0,1fr) auto minmax(0,1.15fr) auto}
+.sens{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--dim);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
+.sens.bad{border-color:var(--sharp);color:var(--ink);background:color-mix(in srgb,var(--sharp) 14%,var(--bg))}
+.sens.ok{border-color:var(--line)}
+.sens span{flex:1 1 12em}
+.sens code{font:500 13px ui-monospace,monospace;white-space:nowrap;color:var(--ink)}
+.sens button{min-height:36px;padding:0 12px;background:var(--hot);color:var(--bg);border-color:var(--hot);font-weight:700}
+</style>
+
+<div class="app">
+  <header>
+    <h1>MIDI Phone</h1>
+    <span class="chip" id="cSens">Sensors</span>
+    <span class="chip" id="cMidi">MIDI</span>
+    <span class="chip" id="cSynth">Synth</span>
+  </header>
+  <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><button id="bEnable" hidden>Enable motion</button></div>
+  <div class="grid" id="grid" aria-label="Aim grid"></div>
+  <div class="readout">
+    <div class="note idle" id="note">–</div>
+    <div class="meters">
+      <div class="m">Velocity<div class="bar"><i id="mVel"></i></div><b id="tVel">–</b></div>
+      <div class="m">Bend<div class="bar bi"><i id="mBend"></i></div><b id="tBend">0</b></div>
+      <div class="m" id="lRoll">Vibrato<div class="bar"><i id="mRoll"></i></div><b id="tRoll">0</b></div>
+    </div>
+  </div>
+  <div class="pad" id="pad">
+    <div class="band sharp" data-a="1"><span>♯</span><span>Sharp</span></div>
+    <div class="band nat" data-a="0"><span>♮</span><span>Hold to play · slide to bend</span></div>
+    <div class="band flat" data-a="-1"><span>♭</span><span>Flat</span></div>
+  </div>
+  <footer>
+    <button id="bCenter">Recenter</button>
+    <button id="bSet">Settings</button>
+    <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal">Oct 0</b><button id="oUp" aria-label="Octave up">+</button></div>
+  </footer>
+</div>
+
+<div class="sheet" id="start">
+  <div class="card">
+    <h2>Point, then press</h2>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>left and right</b> picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
+    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
+    <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
+    <button class="go" id="bGo">Start playing</button>
+  </div>
+</div>
+
+<div class="sheet" id="set" hidden>
+  <div class="card">
+    <h2>Settings</h2>
+    <label class="row">MIDI output<select id="sOut"><option value="">None</option></select></label>
+    <label class="row">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
+    <label class="row">Built-in synth<select id="sSynth"><option value="1">On</option><option value="0">Off</option></select></label>
+    <label class="row">Synth wave<select id="sWave"><option>sawtooth</option><option>triangle</option><option>square</option><option>sine</option></select></label>
+    <label class="row">Twist controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
+    <label class="row">Degrees per row<input type="number" id="sRow" min="4" max="45"></label>
+    <label class="row">Degrees per column<input type="number" id="sCol" min="4" max="60"></label>
+    <label class="row">Bend range (semitones)<input type="number" id="sBend" min="1" max="12"></label>
+    <label class="row">Tap sensitivity<input type="number" id="sVel" min="0" max="40"></label>
+    <p class="note-s">Bend range should match the bend range on your MIDI synth. Tap sensitivity 0 plays every note at velocity 100.</p>
+    <button class="go" id="bClose">Done</button>
+  </div>
+</div>
+
+<script>
+{
+/* ===== Mapping: edit these to try other layouts ===== */
+// Grid rows top to bottom, columns left to right. null = empty cell (falls back to the note above it).
+const LAYOUT = [
+  ['A', 'D', 'F'],
+  ['B', 'E', 'G'],
+  ['C', null, null],
+];
+// MIDI note for each letter. A and B sit below C so sweeping column by column climbs A3 B3 C4 D4 E4 F4 G4.
+const NOTE_NUM = {A: 57, B: 59, C: 60, D: 62, E: 64, F: 65, G: 67};
+// Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
+const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
+const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
+  rollMode: 'vibrato', ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+
+let S = {...DEFAULTS};
+try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('midiphone', JSON.stringify(S)); } catch (e) {} };
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const D = Math.PI / 180;
+
+/* ===== Grid ===== */
+const grid = $('grid');
+grid.innerHTML = LAYOUT.flat().map((n, i) => `<div class="cell${n ? '' : ' empty'}" data-i="${i}">${n || ''}</div>`).join('') + '<div class="aim" id="aim"></div>';
+const cells = [...grid.querySelectorAll('.cell')];
+const pad = $('pad');
+pad.style.setProperty('--accrows', BANDS.map(b => `minmax(0,${b[1]}fr)`).join(' '));
+const bands = [...pad.querySelectorAll('.band')];
+
+/* ===== Orientation ===== */
+const O = {elev: 0, yaw: 0, roll: 0, got: false};
+const C = {elev: 0, yaw: 0, set: false};
+let sim = false, rowF = 1, colF = 0, row = 1, col = 0;
+
+function angles(a, b, g) {
+  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
+  const Y = [-cB * sA, cA * cB, sB];                                   // top edge of phone in world frame
+  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];  // screen normal
+  const elev = Math.asin(clamp(Y[2], -1, 1)) / D;
+  const yaw = Math.atan2(-Y[0], Y[1]) / D;                             // positive = aimed left
+  const u = [-sB * Y[0], -sB * Y[1], 1 - sB * Y[2]];                    // world up, flattened against Y
+  const r = [Y[1] * u[2] - Y[2] * u[1], Y[2] * u[0] - Y[0] * u[2], Y[0] * u[1] - Y[1] * u[0]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const roll = Math.atan2(dot(Z, r), dot(Z, u)) / D;
+  return {elev, yaw, roll};
+}
+const wrap = d => ((d + 540) % 360) - 180;
+
+let evCount = 0, nullCount = 0, raw = null, lastEv = 0;
+function onOrient(e) {
+  if (e.type === 'deviceorientationabsolute' && lastEv && performance.now() - lastEv < 500 && !absOnly) return;
+  evCount++;
+  if (e.beta == null) { nullCount++; return; }
+  if (e.type === 'deviceorientation') lastEv = performance.now(); else absOnly = !lastEv;
+  raw = [e.alpha, e.beta, e.gamma];
+  Object.assign(O, angles(e.alpha || 0, e.beta, e.gamma || 0));
+  if (!O.got) { O.got = true; sim = false; recenter(); status(); }
+  aimFromSensors();
+}
+let absOnly = false;
+addEventListener('deviceorientation', onOrient);
+addEventListener('deviceorientationabsolute', onOrient);
+function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.set = true; if (O.got) aimFromSensors(); }
+function aimFromSensors() {
+  if (!C.set) return;
+  rowF = 1 - (O.elev - C.elev) / S.rowDeg;
+  colF = 1 - wrap(O.yaw - C.yaw) / S.colDeg;
+  pickZone();
+  if (play) modFromRoll();
+}
+function pickZone() {
+  const h = 0.5 + S.hyst / Math.max(S.rowDeg, 1), hc = 0.5 + S.hyst / Math.max(S.colDeg, 1);
+  const r = clamp(Math.round(rowF), 0, 2), c = clamp(Math.round(colF), 0, 2);
+  if (r !== row && Math.abs(rowF - row) > h) row = r;
+  if (c !== col && Math.abs(colF - col) > hc) col = c;
+  if (play) retarget();
+}
+function letterAt(r, c) { for (let i = r; i >= 0; i--) if (LAYOUT[i][c]) return LAYOUT[i][c]; return 'C'; }
+
+// Sim aiming: drag on the grid when there are no sensors
+grid.addEventListener('pointerdown', e => { if (!O.got) { sim = true; grid.setPointerCapture(e.pointerId); simAim(e); } });
+grid.addEventListener('pointermove', e => { if (sim && grid.hasPointerCapture(e.pointerId)) simAim(e); });
+function simAim(e) {
+  const b = grid.getBoundingClientRect();
+  rowF = (e.clientY - b.top) / b.height * 3 - 0.5; colF = (e.clientX - b.left) / b.width * 3 - 0.5;
+  row = clamp(Math.round(rowF), 0, 2); col = clamp(Math.round(colF), 0, 2);
+  if (play) retarget();
+}
+
+/* ===== Motion: tap strength ===== */
+const acc = [];
+addEventListener('devicemotion', e => {
+  const a = e.acceleration;
+  let m;
+  if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
+  else if (e.accelerationIncludingGravity && e.accelerationIncludingGravity.x != null) { const g = e.accelerationIncludingGravity; m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81); }
+  else return;
+  const t = performance.now(); acc.push([t, m]);
+  while (acc.length && acc[0][0] < t - 400) acc.shift();
+});
+function velocity(pressure) {
+  if (S.velSens <= 0) return 100;
+  const t = performance.now(), recent = acc.filter(s => s[0] > t - 110);
+  if (recent.length) { const pk = Math.max(...recent.map(s => s[1])); return Math.round(clamp(35 + pk * S.velSens, 20, 127)); }
+  if (pressure && pressure !== 0.5) return Math.round(clamp(30 + pressure * 97, 20, 127));
+  return 100;
+}
+
+/* ===== MIDI ===== */
+let midi = null, out = null;
+function midiSend(b) { try { if (out) out.send(b); } catch (e) {} }
+function listOutputs() {
+  const sel = $('sOut'), outs = midi ? [...midi.outputs.values()] : [];
+  sel.innerHTML = '<option value="">None</option>';
+  outs.forEach(o => { const op = document.createElement('option'); op.value = o.id; op.textContent = o.name; sel.append(op); });
+  out = outs.find(o => o.id === S.out) || (S.out === '' && outs.length ? outs[0] : null);
+  if (out) { S.out = out.id; sel.value = out.id; }
+  status();
+}
+const ch = () => clamp(S.ch | 0, 1, 16) - 1;
+
+/* ===== Synth ===== */
+let ac = null, V = null;
+function synthOn(n, vel) {
+  if (!ac || !+S.synth) return;
+  const t = ac.currentTime;
+  if (V) { V.o.frequency.setTargetAtTime(hz(n), t, 0.015); V.o2.frequency.setTargetAtTime(hz(n), t, 0.015); return; }
+  const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+  o.type = S.wave; o2.type = 'triangle'; o2.detune.value = -1200;
+  o.frequency.value = o2.frequency.value = hz(n);
+  f.type = 'lowpass'; f.Q.value = 4; f.frequency.value = 600 + vel * 30;
+  lfo.frequency.value = 5.6; lg.gain.value = 0; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
+  const peak = 0.06 + (vel / 127) * 0.22;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.008); g.gain.setTargetAtTime(peak * 0.75, t + 0.01, 0.25);
+  o.connect(f); o2.connect(f); f.connect(g); g.connect(ac.destination);
+  [o, o2, lfo].forEach(x => x.start(t));
+  V = {o, o2, f, g, lg, lfo, base: f.frequency.value};
+}
+function synthOff() {
+  if (!V) return; const t = ac.currentTime, v = V; V = null;
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, 0.06);
+  [v.o, v.o2, v.lfo].forEach(x => x.stop(t + 0.5));
+}
+const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+
+/* ===== Playing ===== */
+let play = null, two = null, octShift = 0, cur = null, letter = 'E', accid = 0, bendSemi = 0, mod = 0, vel = 0;
+function noteNum() { return NOTE_NUM[letter] + accid + 12 * (S.octave + octShift); }
+function attack(y, pressure) {
+  accid = bandAt(y);
+  letter = letterAt(row, col);
+  const go = () => {
+    if (!play) return;
+    vel = velocity(pressure);
+    cur = clamp(noteNum(), 0, 127);
+    midiSend([0xE0 | ch(), 0, 64]); bendSemi = 0;
+    midiSend([0x90 | ch(), cur, vel]);
+    synthOn(cur, vel);
+    play.rollAt = O.roll;
+  };
+  if (acc.length && S.velSens > 0) setTimeout(go, S.velDelay); else go();
+}
+function retarget() {
+  if (cur == null) return;
+  letter = letterAt(row, col);
+  const n = clamp(noteNum(), 0, 127);
+  if (n === cur) return;
+  midiSend([0x90 | ch(), n, vel]); midiSend([0x80 | ch(), cur, 0]);   // legato: new note before releasing old
+  cur = n; synthOn(n, vel);
+}
+function release() {
+  if (cur != null) midiSend([0x80 | ch(), cur, 0]);
+  midiSend([0xB0 | ch(), S.rollMode === 'filter' ? 74 : 1, S.rollMode === 'filter' ? 64 : 0]);
+  midiSend([0xE0 | ch(), 0, 64]);
+  synthOff(); cur = null; bendSemi = 0; mod = 0;
+}
+function setBend(dy) {
+  const d = Math.abs(dy) < 10 ? 0 : dy - Math.sign(dy) * 10;
+  bendSemi = clamp(-d / S.pxPerSemi, -S.bendRange, S.bendRange);
+  const v = Math.round(8192 + bendSemi / S.bendRange * 8191);
+  midiSend([0xE0 | ch(), v & 127, v >> 7]);
+  if (V) { const c = bendSemi * 100; V.o.detune.setTargetAtTime(c, ac.currentTime, 0.01); V.o2.detune.setTargetAtTime(c - 1200, ac.currentTime, 0.01); }
+}
+function modFromRoll() {
+  if (!play || play.rollAt == null || !O.got) return;
+  const d = wrap(O.roll - play.rollAt);
+  if (S.rollMode === 'filter') {
+    mod = clamp(d / 45, -1, 1);
+    midiSend([0xB0 | ch(), 74, Math.round(64 + mod * 63)]);
+    if (V) V.f.frequency.setTargetAtTime(clamp(V.base * Math.pow(2, mod * 2), 80, 16000), ac.currentTime, 0.02);
+  } else {
+    mod = clamp(Math.abs(d) / 45, 0, 1);
+    midiSend([0xB0 | ch(), 1, Math.round(mod * 127)]);
+    if (V) V.lg.gain.setTargetAtTime(mod * 45, ac.currentTime, 0.03);
+  }
+}
+function bandAt(y) {
+  const b = pad.getBoundingClientRect(), tot = BANDS.reduce((s, x) => s + x[1], 0);
+  let f = (y - b.top) / b.height * tot;
+  for (const [a, w] of BANDS) { if (f < w) return a; f -= w; }
+  return BANDS[BANDS.length - 1][0];
+}
+function ring(cls, e) {
+  const b = pad.getBoundingClientRect(), el = document.createElement('div');
+  el.className = 'touch ' + cls; el.style.left = (e.clientX - b.left) + 'px'; el.style.top = (e.clientY - b.top) + 'px';
+  pad.append(el); return el;
+}
+pad.addEventListener('pointerdown', e => {
+  e.preventDefault(); pad.setPointerCapture(e.pointerId);
+  if (!started) return;
+  if (!play) { play = {id: e.pointerId, y0: e.clientY, el: ring('', e)}; attack(e.clientY, e.pressure); }
+  else if (!two) {
+    const b = pad.getBoundingClientRect();
+    two = {id: e.pointerId, el: ring('two', e)}; octShift = e.clientY < b.top + b.height / 2 ? 1 : -1; retarget();
+  }
+});
+pad.addEventListener('pointermove', e => {
+  if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (cur != null) setBend(e.clientY - play.y0); }
+});
+const up = e => {
+  if (play && e.pointerId === play.id) { play.el.remove(); play = null; release(); }
+  else if (two && e.pointerId === two.id) { two.el.remove(); two = null; octShift = 0; if (play) retarget(); }
+};
+pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+pad.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ===== Start / permissions ===== */
+let started = false;
+const needsPerm = !!(window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission);
+let perm = needsPerm ? 'ask' : 'none';
+function askMotion() {
+  // iPhone: must be called straight from the tap, before any other await
+  if (!needsPerm) return Promise.resolve();
+  const p1 = DeviceOrientationEvent.requestPermission().then(r => { perm = r; }, () => { perm = 'error'; });
+  const p2 = (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) ? DeviceMotionEvent.requestPermission().catch(() => {}) : Promise.resolve();
+  return Promise.all([p1, p2]).then(sensorCheck);
+}
+$('bEnable').addEventListener('click', () => { askMotion(); });
+let startedAt = 0;
+function sensorCheck() {
+  const msg = $('sMsg'), box = $('sens'), btn = $('bEnable');
+  const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  let m, bad = true, showBtn = false;
+  if (O.got) { m = 'Motion sensors working. Recenter whenever the aim feels off.'; bad = false; }
+  else if (!window.isSecureContext) m = 'Sensors need an https:// address. This page was opened over plain http or as a file.';
+  else if (!('DeviceOrientationEvent' in window)) m = 'This browser has no motion sensor support. Drag on the grid to aim.';
+  else if (perm === 'denied') m = 'Motion access was refused. On iPhone, close the tab, reopen the link and tap Allow. If no prompt appears, check Settings › Safari › Motion & Orientation Access.';
+  else if (needsPerm && perm === 'ask') { m = 'Tap Enable motion, then Allow.'; showBtn = true; }
+  else if (!started) { m = 'Tap Start to turn on motion sensors.'; bad = false; }
+  else if (evCount > 0 && nullCount === evCount) m = 'The browser sends motion events but they are empty. This device or browser has no gyro access. Drag on the grid to aim.';
+  else if (performance.now() - startedAt < 1500) { m = 'Waiting for motion sensors…'; bad = false; }
+  else if (framed) m = 'No sensor data. This page is inside a preview frame that blocks motion sensors. Open the standalone link instead.';
+  else m = 'No sensor data. The browser is blocking motion sensors. In Chrome, check Site settings › Motion sensors. Drag on the grid to aim meanwhile.';
+  msg.textContent = m; box.className = 'sens ' + (bad ? 'bad' : 'ok'); btn.hidden = !showBtn;
+}
+setInterval(() => {
+  const f = v => v == null ? '–' : Math.round(v);
+  $('sRaw').textContent = `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
+  sensorCheck();
+}, 250);
+$('bGo').addEventListener('click', async () => {
+  const perms = askMotion();
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  await perms;
+  $('start').hidden = true; started = true; startedAt = performance.now();
+  try { if (navigator.requestMIDIAccess) { midi = await navigator.requestMIDIAccess(); midi.onstatechange = listOutputs; listOutputs(); } } catch (e) {}
+  setTimeout(() => { if (!O.got) sim = true; status(); }, 1200);
+  status();
+});
+function status() {
+  $('cSens').className = 'chip' + (O.got ? ' on' : ''); $('cSens').textContent = O.got ? 'Sensors' : (sim ? 'Drag to aim' : 'Sensors');
+  $('cMidi').className = 'chip' + (out ? ' on' : ''); $('cMidi').textContent = out ? 'MIDI: ' + out.name.slice(0, 14) : 'No MIDI';
+  $('cSynth').className = 'chip' + (+S.synth ? ' on' : ''); $('cSynth').textContent = +S.synth ? 'Synth' : 'Synth off';
+}
+$('bCenter').addEventListener('click', recenter);
+const octUI = () => { $('oVal').textContent = 'Oct ' + (S.octave > 0 ? '+' : '') + S.octave; };
+$('oUp').addEventListener('click', () => { S.octave = clamp(S.octave + 1, -3, 3); octUI(); save(); });
+$('oDn').addEventListener('click', () => { S.octave = clamp(S.octave - 1, -3, 3); octUI(); save(); });
+
+/* ===== Settings ===== */
+const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sVel: 'velSens'};
+$('bSet').addEventListener('click', () => { for (const k in F) $(k).value = S[F[k]]; $('set').hidden = false; });
+$('bClose').addEventListener('click', () => {
+  for (const k in F) { const v = $(k).value; S[F[k]] = $(k).type === 'number' ? (+v || DEFAULTS[F[k]]) : v; }
+  if (+S.synth === 0) synthOff();
+  const sel = $('sOut').value; if (midi) { out = midi.outputs.get(sel) || null; S.out = sel; }
+  $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
+  save(); status(); $('set').hidden = true;
+});
+
+/* ===== Draw loop ===== */
+const NAMES = {1: '♯', 0: '', '-1': '♭'};
+function frame() {
+  const aim = $('aim');
+  aim.style.left = clamp((colF + 0.5) / 3, 0, 1) * 100 + '%'; aim.style.top = clamp((rowF + 0.5) / 3, 0, 1) * 100 + '%';
+  const target = letterAt(row, col), ti = LAYOUT.flat().indexOf(target);
+  const hot = LAYOUT[row][col] ? row * 3 + col : ti;
+  cells.forEach((c, i) => { c.classList.toggle('lit', i === hot); c.classList.toggle('playing', i === hot && cur != null); });
+  bands.forEach(b => b.classList.toggle('act', cur != null && +b.dataset.a === accid));
+  const nEl = $('note');
+  if (cur != null) { nEl.textContent = letter + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * (S.octave + octShift)) / 12) - 1); nEl.classList.remove('idle'); }
+  else { nEl.textContent = target + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1); nEl.classList.add('idle'); }
+  $('mVel').style.width = (cur != null ? vel / 127 * 100 : 0) + '%'; $('tVel').textContent = cur != null ? vel : '–';
+  const bw = bendSemi / S.bendRange * 50; const mb = $('mBend');
+  mb.style.left = (bw < 0 ? 50 + bw : 50) + '%'; mb.style.width = Math.abs(bw) + '%'; $('tBend').textContent = (bendSemi > 0 ? '+' : '') + bendSemi.toFixed(1);
+  $('mRoll').style.width = Math.abs(mod) * 100 + '%'; $('tRoll').textContent = Math.round(mod * 100);
+  requestAnimationFrame(frame);
+}
+octUI(); status(); $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
+requestAnimationFrame(frame);
+}
+</script>
