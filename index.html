@@ -110,8 +110,8 @@ button:active{background:var(--ink);color:var(--bg)}
 <div class="sheet" id="start">
   <div class="card">
     <h2>Point, then press</h2>
-    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>left and right</b> picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
-    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>tilting left and right</b> picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
+    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend, and sideways for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
     <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
     <button class="go" id="bGo">Start playing</button>
   </div>
@@ -124,7 +124,8 @@ button:active{background:var(--ink);color:var(--bg)}
     <label class="row">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
     <label class="row">Built-in synth<select id="sSynth"><option value="1">On</option><option value="0">Off</option></select></label>
     <label class="row">Synth wave<select id="sWave"><option>sawtooth</option><option>triangle</option><option>square</option><option>sine</option></select></label>
-    <label class="row">Twist controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
+    <label class="row">Columns follow<select id="sAxis"><option value="roll">Tilt left/right</option><option value="yaw">Swing left/right (pointing)</option></select></label>
+    <label class="row">Expression controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
     <label class="row">Degrees per row<input type="number" id="sRow" min="4" max="45"></label>
     <label class="row">Degrees per column<input type="number" id="sCol" min="4" max="60"></label>
     <label class="row">Aim smoothing (0–0.9)<input type="number" id="sSmooth" min="0" max="0.9" step="0.1"></label>
@@ -149,7 +150,7 @@ const NOTE_NUM = {A: 57, B: 59, C: 60, D: 62, E: 64, F: 65, G: 67};
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
 const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
-  rollMode: 'vibrato', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+  rollMode: 'vibrato', colAxis: 'roll', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone') || '{}')); } catch (e) {}
@@ -169,7 +170,7 @@ const bands = [...pad.querySelectorAll('.band')];
 
 /* ===== Orientation ===== */
 const O = {elev: 0, yaw: 0, roll: 0, got: false};
-const C = {elev: 0, yaw: 0, set: false};
+const C = {elev: 0, yaw: 0, roll: 0, set: false};
 let sim = false, rowF = 1, colF = 0, row = 1, col = 0;
 
 function angles(a, b, g) {
@@ -205,10 +206,11 @@ function onOrient(e) {
 }
 addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
-function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.set = true; if (O.got) aimFromSensors(); }
+function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.roll = O.roll; C.set = true; if (O.got) aimFromSensors(); }
 function aimFromSensors() {
   if (!C.set) return;
-  const rt = 1 - (O.elev - C.elev) / S.rowDeg, ct = 1 - wrap(O.yaw - C.yaw) / S.colDeg;
+  const rt = 1 - (O.elev - C.elev) / S.rowDeg;
+  const ct = S.colAxis === 'yaw' ? 1 - wrap(O.yaw - C.yaw) / S.colDeg : 1 + wrap(O.roll - C.roll) / S.colDeg;   // tilt right / swing left
   const k = clamp(+S.smooth || 0, 0, 0.95);        // smoothing: 0 = raw, higher = steadier but laggier
   rowF = rowF * k + rt * (1 - k); colF = colF * k + ct * (1 - k);
   pickZone();
@@ -328,9 +330,14 @@ function setBend(dy) {
   midiSend([0xE0 | ch(), v & 127, v >> 7]);
   if (V) { const c = bendSemi * 100; V.o.detune.setTargetAtTime(c, ac.currentTime, 0.01); V.o2.detune.setTargetAtTime(c - 1200, ac.currentTime, 0.01); }
 }
+// Expression source: twist (when columns use yaw) or sideways thumb slide (when columns use tilt)
 function modFromRoll() {
+  if (S.colAxis !== 'yaw') return;
   if (!play || play.rollAt == null || !O.got) return;
-  const d = wrap(O.roll - play.rollAt);
+  applyMod(wrap(O.roll - play.rollAt));
+}
+function modFromSlide(dx) { if (S.colAxis === 'yaw') return; applyMod(dx / 120 * 45); }
+function applyMod(d) {
   if (S.rollMode === 'filter') {
     mod = clamp(d / 45, -1, 1);
     midiSend([0xB0 | ch(), 74, Math.round(64 + mod * 63)]);
@@ -355,14 +362,14 @@ function ring(cls, e) {
 pad.addEventListener('pointerdown', e => {
   e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {}
   if (!started) return;
-  if (!play) { play = {id: e.pointerId, y0: e.clientY, el: ring('', e)}; attack(e.clientY, e.pressure); }
+  if (!play) { play = {id: e.pointerId, y0: e.clientY, x0: e.clientX, el: ring('', e)}; attack(e.clientY, e.pressure); }
   else if (!two) {
     const b = pad.getBoundingClientRect();
     two = {id: e.pointerId, el: ring('two', e)}; octShift = e.clientY < b.top + b.height / 2 ? 1 : -1; retarget();
   }
 });
 pad.addEventListener('pointermove', e => {
-  if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (play.armed) setBend(e.clientY - play.y0); }
+  if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (play.armed) { setBend(e.clientY - play.y0); modFromSlide(e.clientX - play.x0); } }
 });
 const up = e => {
   if (play && e.pointerId === play.id) { play.el.remove(); play = null; release(); }
@@ -404,7 +411,7 @@ setInterval(() => {
   const f = v => v == null ? '–' : Math.round(v);
   const tw = play && play.rollAt != null ? wrap(O.roll - play.rollAt) : 0;
   $('sRaw').textContent = O.got && C.set
-    ? `aim ${f(O.elev - C.elev)}° up · ${f(wrap(O.yaw - C.yaw))}° left · twist ${f(tw)}°`
+    ? (S.colAxis === 'yaw' ? `aim ${f(O.elev - C.elev)}° up · ${f(wrap(O.yaw - C.yaw))}° left · twist ${f(tw)}°` : `aim ${f(O.elev - C.elev)}° up · tilt ${f(wrap(O.roll - C.roll))}° right`)
     : `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
   sensorCheck();
 }, 250);
@@ -428,14 +435,14 @@ $('oUp').addEventListener('click', () => { S.octave = clamp(S.octave + 1, -3, 3)
 $('oDn').addEventListener('click', () => { S.octave = clamp(S.octave - 1, -3, 3); octUI(); save(); });
 
 /* ===== Settings ===== */
-const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sSmooth: 'smooth', sVel: 'velSens'};
+const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sAxis: 'colAxis', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sSmooth: 'smooth', sVel: 'velSens'};
 $('bSet').addEventListener('click', () => { for (const k in F) $(k).value = S[F[k]]; $('set').hidden = false; });
 $('bClose').addEventListener('click', () => {
   for (const k in F) { const v = $(k).value; S[F[k]] = $(k).type === 'number' ? (v === '' || isNaN(+v) ? DEFAULTS[F[k]] : +v) : v; }
   if (+S.synth === 0) synthOff();
   const sel = $('sOut').value; if (midi) { out = midi.outputs.get(sel) || null; S.out = sel; }
   $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
-  save(); status(); $('set').hidden = true;
+  recenter(); save(); status(); $('set').hidden = true;
 });
 
 /* ===== Draw loop ===== */
