@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheel v1</title>
+<title>Wheel v2</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -72,9 +72,9 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <div class="over" id="start">
   <div class="card">
     <h2>WHEEL</h2>
-    <p>One big wheel for one thumb. Seven rays, seven notes.</p>
+    <p>One big wheel for one thumb. Seven rays, seven notes. No need to look: just learn the swipe angles.</p>
     <dl class="how">
-      <dt>Rest</dt><dd>Thumb in the middle circle. Silent.</dd>
+      <dt>Press</dt><dd>Anywhere. The wheel's middle jumps to your thumb. Silent.</dd>
       <dt>Slide out</dt><dd>Into a ray to play that note: C D E F G A B.</dd>
       <dt>Slide around</dt><dd>From ray to ray to change notes smoothly.</dd>
       <dt>Back in</dt><dd>Slide back to the middle, or lift, to stop.</dd>
@@ -93,6 +93,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <label class="set">Twist needs<input type="range" id="sTwist" min="3" max="30" step="1"><b id="vTwist"></b></label>
     <label class="set">Tilt needs<input type="range" id="sTilt" min="5" max="40" step="1"><b id="vTilt"></b></label>
     <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.32" step="0.01"><b id="vRest"></b></label>
+    <label class="set">Wheel middle<select id="sFollow"><option value="1">Wherever I press</option><option value="0">Fixed in place</option></select></label>
     <label class="set">Wheel height<input type="range" id="sCy" min="0.3" max="0.8" step="0.01"><b id="vCy"></b></label>
     <label class="set">Volume<input type="range" id="sVol" min="0" max="1" step="0.01"><b id="vVol"></b></label>
     <label class="set">MIDI out<select id="sMidi"><option value="">None</option></select></label>
@@ -107,7 +108,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 1;
+const VERSION = 2;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -134,8 +135,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 /* ===== Settings (the tweak points) ===== */
 // twist: degrees of twist for sharp/flat. tilt: degrees up (or down) from your level for an octave.
+// follow: 1 = the wheel's middle jumps to wherever the thumb presses, so you play by swipe angle alone.
 // rest: middle circle radius as a share of the screen's short side. cy: wheel centre, share of screen height.
-const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
+const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheel1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('wheel1', JSON.stringify(S)); } catch (e) {} };
@@ -324,7 +326,9 @@ function update() {
 const geo = {cx: 0, cy: 0, r0: 0, short: 0};
 function layout() {
   geo.short = Math.min(innerWidth, innerHeight);
-  geo.cx = innerWidth / 2; geo.cy = innerHeight * S.cy; geo.r0 = S.rest * geo.short;
+  geo.r0 = S.rest * geo.short;
+  if (S.follow && thumb) { geo.cx = thumb.ox; geo.cy = thumb.oy; }   // the wheel sits where this press started
+  else { geo.cx = innerWidth / 2; geo.cy = innerHeight * S.cy; }
 }
 // Which ray is this point in? Sticky at the edges and at the rest circle.
 function rayAt(x, y) {
@@ -340,8 +344,9 @@ pad.addEventListener('pointerdown', e => {
   if (!started || thumb) return;                            // one thumb plays; extra fingers are ignored
   if (ac.state !== 'running') ac.resume();
   if (e.pointerType !== 'touch') try { pad.setPointerCapture(e.pointerId); } catch (x) {}
-  thumb = {id: e.pointerId, x: e.clientX, y: e.clientY};
-  ray = rayAt(e.clientX, e.clientY);                        // landing right in a ray plays at once
+  thumb = {id: e.pointerId, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY};
+  layout();                                                 // follow mode: the press is the rest spot
+  ray = rayAt(e.clientX, e.clientY);                        // fixed mode: landing right in a ray plays at once
   update();
   $('upd').hidden = true;
 });
@@ -351,7 +356,7 @@ pad.addEventListener('pointermove', e => {
   const r = rayAt(e.clientX, e.clientY);
   if (r !== ray) { ray = r; update(); }
 });
-const lift = e => { if (!thumb || e.pointerId !== thumb.id) return; thumb = null; ray = -1; update(); };
+const lift = e => { if (!thumb || e.pointerId !== thumb.id) return; thumb = null; ray = -1; update(); layout(); };
 pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
 // Keep Chrome's long-press, selection, magnifier and menus off the instrument
 ['touchstart', 'touchmove', 'touchend'].forEach(t => pad.addEventListener(t, e => e.preventDefault(), {passive: false}));
@@ -373,7 +378,7 @@ const fmt = {twist: v => v + '°', tilt: v => v + '°', rest: v => Math.round(v 
 const SL = {sTwist: 'twist', sTilt: 'tilt', sRest: 'rest', sCy: 'cy', sVol: 'vol'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
-  $('sCh').value = S.ch;
+  $('sCh').value = S.ch; $('sFollow').value = S.follow ? '1' : '0';
 }
 for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   S[k] = +e.target.value;
@@ -382,6 +387,7 @@ for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   save(); setUI();
 });
 $('sCh').addEventListener('change', e => { midiOff(); S.ch = clamp(+e.target.value || 1, 1, 16); save(); setUI(); sendProgram(); });
+$('sFollow').addEventListener('change', e => { S.follow = +e.target.value; save(); layout(); });
 $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
 $('bZero').addEventListener('click', setLevel);
 $('cSet').addEventListener('click', () => { setUI(); $('sheet').hidden = false; });
