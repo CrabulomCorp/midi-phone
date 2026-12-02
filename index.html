@@ -27,6 +27,7 @@ h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 0}
 .cell{border-radius:12px;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center;font:900 clamp(22px,7vw,38px)/1 Archivo,sans-serif;color:var(--dim);transition:background .08s,color .08s}
 .cell.empty{background:transparent;border-style:dashed;color:transparent}
 .cell.lit{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cell.empty.lit{background:transparent;border:2px dashed var(--ink);color:transparent}
 .cell.lit.playing{background:var(--hot);border-color:var(--hot)}
 .aim{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:3px solid var(--hot);box-shadow:0 0 0 3px var(--bg);pointer-events:none;left:50%;top:50%}
 .readout{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;align-items:center}
@@ -126,6 +127,7 @@ button:active{background:var(--ink);color:var(--bg)}
     <label class="row">Twist controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
     <label class="row">Degrees per row<input type="number" id="sRow" min="4" max="45"></label>
     <label class="row">Degrees per column<input type="number" id="sCol" min="4" max="60"></label>
+    <label class="row">Aim smoothing (0–0.9)<input type="number" id="sSmooth" min="0" max="0.9" step="0.1"></label>
     <label class="row">Bend range (semitones)<input type="number" id="sBend" min="1" max="12"></label>
     <label class="row">Tap sensitivity<input type="number" id="sVel" min="0" max="40"></label>
     <p class="note-s">Bend range should match the bend range on your MIDI synth. Tap sensitivity 0 plays every note at velocity 100.</p>
@@ -147,7 +149,7 @@ const NOTE_NUM = {A: 57, B: 59, C: 60, D: 62, E: 64, F: 65, G: 67};
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
 const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
-  rollMode: 'vibrato', ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+  rollMode: 'vibrato', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone') || '{}')); } catch (e) {}
@@ -184,25 +186,31 @@ function angles(a, b, g) {
 }
 const wrap = d => ((d + 540) % 360) - 180;
 
-let evCount = 0, nullCount = 0, raw = null, lastEv = 0;
+let evCount = 0, nullCount = 0, raw = null, src = null;
 function onOrient(e) {
-  if (e.type === 'deviceorientationabsolute' && lastEv && performance.now() - lastEv < 500 && !absOnly) return;
+  // Use ONE sensor stream. Relative 'deviceorientation' wins; the compass-based 'absolute' one is only a fallback.
+  // (Mixing the two made the left/right aim jump between two different references.)
+  if (e.type === 'deviceorientationabsolute' && src === 'deviceorientation') return;
   evCount++;
   if (e.beta == null) { nullCount++; return; }
-  if (e.type === 'deviceorientation') lastEv = performance.now(); else absOnly = !lastEv;
+  if (src !== e.type) {
+    if (src === 'deviceorientationabsolute' && e.type === 'deviceorientation') { src = e.type; Object.assign(O, angles(e.alpha || 0, e.beta, e.gamma || 0)); recenter(); }
+    else if (!src) src = e.type;
+    else return;
+  }
   raw = [e.alpha, e.beta, e.gamma];
   Object.assign(O, angles(e.alpha || 0, e.beta, e.gamma || 0));
   if (!O.got) { O.got = true; sim = false; recenter(); status(); }
   aimFromSensors();
 }
-let absOnly = false;
 addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.set = true; if (O.got) aimFromSensors(); }
 function aimFromSensors() {
   if (!C.set) return;
-  rowF = 1 - (O.elev - C.elev) / S.rowDeg;
-  colF = 1 - wrap(O.yaw - C.yaw) / S.colDeg;
+  const rt = 1 - (O.elev - C.elev) / S.rowDeg, ct = 1 - wrap(O.yaw - C.yaw) / S.colDeg;
+  const k = clamp(+S.smooth || 0, 0, 0.95);        // smoothing: 0 = raw, higher = steadier but laggier
+  rowF = rowF * k + rt * (1 - k); colF = colF * k + ct * (1 - k);
   pickZone();
   if (play) modFromRoll();
 }
@@ -213,7 +221,7 @@ function pickZone() {
   if (c !== col && Math.abs(colF - col) > hc) col = c;
   if (play) retarget();
 }
-function letterAt(r, c) { for (let i = r; i >= 0; i--) if (LAYOUT[i][c]) return LAYOUT[i][c]; return 'C'; }
+function letterAt(r, c) { return LAYOUT[r][c]; }   // null = empty cell: silence while aimed there
 
 // Sim aiming: drag on the grid when there are no sensors
 grid.addEventListener('pointerdown', e => { if (!O.got) { sim = true; grid.setPointerCapture(e.pointerId); simAim(e); } });
@@ -286,25 +294,26 @@ let play = null, two = null, octShift = 0, cur = null, letter = 'E', accid = 0, 
 function noteNum() { return NOTE_NUM[letter] + accid + 12 * (S.octave + octShift); }
 function attack(y, pressure) {
   accid = bandAt(y);
-  letter = letterAt(row, col);
   const go = () => {
     if (!play) return;
     vel = velocity(pressure);
-    cur = clamp(noteNum(), 0, 127);
     midiSend([0xE0 | ch(), 0, 64]); bendSemi = 0;
-    midiSend([0x90 | ch(), cur, vel]);
-    synthOn(cur, vel);
-    play.rollAt = O.roll;
+    play.rollAt = O.roll; play.armed = true;
+    retarget();
   };
   if (acc.length && S.velSens > 0) setTimeout(go, S.velDelay); else go();
 }
 function retarget() {
-  if (cur == null) return;
-  letter = letterAt(row, col);
+  if (!play || !play.armed) return;
+  const l = letterAt(row, col);
+  if (!l) { if (cur != null) { midiSend([0x80 | ch(), cur, 0]); synthOff(); cur = null; } return; }
+  letter = l;
   const n = clamp(noteNum(), 0, 127);
   if (n === cur) return;
-  midiSend([0x90 | ch(), n, vel]); midiSend([0x80 | ch(), cur, 0]);   // legato: new note before releasing old
+  midiSend([0x90 | ch(), n, vel]);
+  if (cur != null) midiSend([0x80 | ch(), cur, 0]);   // legato: new note before releasing old
   cur = n; synthOn(n, vel);
+  if (bendSemi && V) { const c = bendSemi * 100; V.o.detune.value = c; V.o2.detune.value = c - 1200; }
 }
 function release() {
   if (cur != null) midiSend([0x80 | ch(), cur, 0]);
@@ -344,7 +353,7 @@ function ring(cls, e) {
   pad.append(el); return el;
 }
 pad.addEventListener('pointerdown', e => {
-  e.preventDefault(); pad.setPointerCapture(e.pointerId);
+  e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {}
   if (!started) return;
   if (!play) { play = {id: e.pointerId, y0: e.clientY, el: ring('', e)}; attack(e.clientY, e.pressure); }
   else if (!two) {
@@ -353,7 +362,7 @@ pad.addEventListener('pointerdown', e => {
   }
 });
 pad.addEventListener('pointermove', e => {
-  if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (cur != null) setBend(e.clientY - play.y0); }
+  if (play && e.pointerId === play.id) { const b = pad.getBoundingClientRect(); play.el.style.left = (e.clientX - b.left) + 'px'; play.el.style.top = (e.clientY - b.top) + 'px'; if (play.armed) setBend(e.clientY - play.y0); }
 });
 const up = e => {
   if (play && e.pointerId === play.id) { play.el.remove(); play = null; release(); }
@@ -393,7 +402,10 @@ function sensorCheck() {
 }
 setInterval(() => {
   const f = v => v == null ? '–' : Math.round(v);
-  $('sRaw').textContent = `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
+  const tw = play && play.rollAt != null ? wrap(O.roll - play.rollAt) : 0;
+  $('sRaw').textContent = O.got && C.set
+    ? `aim ${f(O.elev - C.elev)}° up · ${f(wrap(O.yaw - C.yaw))}° left · twist ${f(tw)}°`
+    : `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
   sensorCheck();
 }, 250);
 $('bGo').addEventListener('click', async () => {
@@ -416,10 +428,10 @@ $('oUp').addEventListener('click', () => { S.octave = clamp(S.octave + 1, -3, 3)
 $('oDn').addEventListener('click', () => { S.octave = clamp(S.octave - 1, -3, 3); octUI(); save(); });
 
 /* ===== Settings ===== */
-const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sVel: 'velSens'};
+const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sSmooth: 'smooth', sVel: 'velSens'};
 $('bSet').addEventListener('click', () => { for (const k in F) $(k).value = S[F[k]]; $('set').hidden = false; });
 $('bClose').addEventListener('click', () => {
-  for (const k in F) { const v = $(k).value; S[F[k]] = $(k).type === 'number' ? (+v || DEFAULTS[F[k]]) : v; }
+  for (const k in F) { const v = $(k).value; S[F[k]] = $(k).type === 'number' ? (v === '' || isNaN(+v) ? DEFAULTS[F[k]] : +v) : v; }
   if (+S.synth === 0) synthOff();
   const sel = $('sOut').value; if (midi) { out = midi.outputs.get(sel) || null; S.out = sel; }
   $('lRoll').firstChild.textContent = S.rollMode === 'filter' ? 'Filter' : 'Vibrato';
@@ -431,13 +443,12 @@ const NAMES = {1: '♯', 0: '', '-1': '♭'};
 function frame() {
   const aim = $('aim');
   aim.style.left = clamp((colF + 0.5) / 3, 0, 1) * 100 + '%'; aim.style.top = clamp((rowF + 0.5) / 3, 0, 1) * 100 + '%';
-  const target = letterAt(row, col), ti = LAYOUT.flat().indexOf(target);
-  const hot = LAYOUT[row][col] ? row * 3 + col : ti;
+  const target = letterAt(row, col), hot = row * 3 + col;
   cells.forEach((c, i) => { c.classList.toggle('lit', i === hot); c.classList.toggle('playing', i === hot && cur != null); });
   bands.forEach(b => b.classList.toggle('act', cur != null && +b.dataset.a === accid));
   const nEl = $('note');
   if (cur != null) { nEl.textContent = letter + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * (S.octave + octShift)) / 12) - 1); nEl.classList.remove('idle'); }
-  else { nEl.textContent = target + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1); nEl.classList.add('idle'); }
+  else { nEl.textContent = target ? target + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1) : 'Rest'; nEl.classList.add('idle'); }
   $('mVel').style.width = (cur != null ? vel / 127 * 100 : 0) + '%'; $('tVel').textContent = cur != null ? vel : '–';
   const bw = bendSemi / S.bendRange * 50; const mb = $('mBend');
   mb.style.left = (bw < 0 ? 50 + bw : 50) + '%'; mb.style.width = Math.abs(bw) + '%'; $('tBend').textContent = (bendSemi > 0 ? '+' : '') + bendSemi.toFixed(1);
