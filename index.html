@@ -85,7 +85,7 @@ button:active{background:var(--ink);color:var(--bg)}
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
   </header>
-  <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><button id="bEnable" hidden>Enable motion</button></div>
+  <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><code id="sDbg">source none</code><button id="bEnable" hidden>Enable motion</button></div>
   <div class="grid" id="grid" aria-label="Aim grid"></div>
   <div class="readout">
     <div class="note idle" id="note">–</div>
@@ -110,8 +110,8 @@ button:active{background:var(--ink);color:var(--bg)}
 <div class="sheet" id="start">
   <div class="card">
     <h2>Point, then press</h2>
-    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>tilting left and right</b> picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
-    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend, and sideways for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
+    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
     <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
     <button class="go" id="bGo">Start playing</button>
   </div>
@@ -124,7 +124,7 @@ button:active{background:var(--ink);color:var(--bg)}
     <label class="row">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
     <label class="row">Built-in synth<select id="sSynth"><option value="1">On</option><option value="0">Off</option></select></label>
     <label class="row">Synth wave<select id="sWave"><option>sawtooth</option><option>triangle</option><option>square</option><option>sine</option></select></label>
-    <label class="row">Columns follow<select id="sAxis"><option value="roll">Tilt left/right</option><option value="yaw">Swing left/right (pointing)</option></select></label>
+    <label class="row">Columns follow<select id="sAxis"><option value="yaw">Point left/right</option><option value="roll">Twist left/right</option></select></label>
     <label class="row">Expression controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
     <label class="row">Degrees per row<input type="number" id="sRow" min="4" max="45"></label>
     <label class="row">Degrees per column<input type="number" id="sCol" min="4" max="60"></label>
@@ -150,11 +150,11 @@ const NOTE_NUM = {A: 57, B: 59, C: 60, D: 62, E: 64, F: 65, G: 67};
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
 const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
-  rollMode: 'vibrato', colAxis: 'roll', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+  rollMode: 'vibrato', colAxis: 'yaw', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
-try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('midiphone', JSON.stringify(S)); } catch (e) {} };
+try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone3') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('midiphone3', JSON.stringify(S)); } catch (e) {} };
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -177,6 +177,16 @@ function angles(a, b, g) {
   const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
   const Y = [-cB * sA, cA * cB, sB];                                   // top edge of phone in world frame
   const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];  // screen normal
+  return fromAxes(Y, Z);
+}
+function fromQuat(q) {
+  const [x, y, z, w] = q;
+  const Y = [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)];
+  const Z = [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)];
+  return fromAxes(Y, Z);
+}
+function fromAxes(Y, Z) {
+  const sB = Y[2];
   const elev = Math.asin(clamp(Y[2], -1, 1)) / D;
   const yaw = Math.atan2(-Y[0], Y[1]) / D;                             // positive = aimed left
   const u = [-sB * Y[0], -sB * Y[1], 1 - sB * Y[2]];                    // world up, flattened against Y
@@ -187,8 +197,33 @@ function angles(a, b, g) {
 }
 const wrap = d => ((d + 540) % 360) - 180;
 
-let evCount = 0, nullCount = 0, raw = null, src = null;
+let evCount = 0, nullCount = 0, raw = null, src = null, rateN = 0, rate = 0;
+setInterval(() => { rate = rateN; rateN = 0; }, 1000);
+function feed(a) {
+  rateN++;
+  Object.assign(O, a);
+  if (!O.got) { O.got = true; sim = false; recenter(); status(); }
+  aimFromSensors();
+}
+// Preferred on Android Chrome: the Generic Sensor API fuses gyro + accelerometer into a quaternion, with no gimbal flips.
+let sensorApi = null;
+function startSensorApi() {
+  if (!('RelativeOrientationSensor' in window) || sensorApi) return;
+  try {
+    const sn = new RelativeOrientationSensor({frequency: 60, referenceFrame: 'device'});
+    sn.addEventListener('reading', () => {
+      if (!sn.quaternion) return;
+      if (src !== 'sensor') { src = 'sensor'; O.got = false; }
+      evCount++; raw = sn.quaternion.map(v => v * 100);
+      feed(fromQuat(sn.quaternion));
+    });
+    sn.addEventListener('error', e => { apiErr = e.error ? e.error.name : 'error'; if (src === 'sensor') src = null; });
+    sn.start(); sensorApi = sn;
+  } catch (e) { apiErr = e.name || 'error'; }
+}
+let apiErr = '';
 function onOrient(e) {
+  if (src === 'sensor') return;
   // Use ONE sensor stream. Relative 'deviceorientation' wins; the compass-based 'absolute' one is only a fallback.
   // (Mixing the two made the left/right aim jump between two different references.)
   if (e.type === 'deviceorientationabsolute' && src === 'deviceorientation') return;
@@ -199,11 +234,11 @@ function onOrient(e) {
     else if (!src) src = e.type;
     else return;
   }
+  if (e.alpha == null) nullAlpha++;
   raw = [e.alpha, e.beta, e.gamma];
-  Object.assign(O, angles(e.alpha || 0, e.beta, e.gamma || 0));
-  if (!O.got) { O.got = true; sim = false; recenter(); status(); }
-  aimFromSensors();
+  feed(angles(e.alpha || 0, e.beta, e.gamma || 0));
 }
+let nullAlpha = 0;
 addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.roll = O.roll; C.set = true; if (O.got) aimFromSensors(); }
@@ -410,13 +445,16 @@ function sensorCheck() {
 setInterval(() => {
   const f = v => v == null ? '–' : Math.round(v);
   const tw = play && play.rollAt != null ? wrap(O.roll - play.rollAt) : 0;
+  const srcName = src === 'sensor' ? 'gyro sensor' : src === 'deviceorientation' ? 'orientation' : src === 'deviceorientationabsolute' ? 'compass orientation' : 'none';
+  $('sDbg').textContent = `source ${srcName} · ${rate}/s` + (nullAlpha ? ` · no left/right data (${nullAlpha})` : '') + (apiErr ? ` · sensor API: ${apiErr}` : '');
   $('sRaw').textContent = O.got && C.set
-    ? (S.colAxis === 'yaw' ? `aim ${f(O.elev - C.elev)}° up · ${f(wrap(O.yaw - C.yaw))}° left · twist ${f(tw)}°` : `aim ${f(O.elev - C.elev)}° up · tilt ${f(wrap(O.roll - C.roll))}° right`)
+    ? `up ${f(O.elev - C.elev)}° · left ${f(wrap(O.yaw - C.yaw))}° · twist ${f(wrap(O.roll - C.roll))}°`
     : `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
   sensorCheck();
 }, 250);
 $('bGo').addEventListener('click', async () => {
   const perms = askMotion();
+  startSensorApi();
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
   await perms;
   $('start').hidden = true; started = true; startedAt = performance.now();
