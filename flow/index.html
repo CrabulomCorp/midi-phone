@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Flow v2</title>
+<title>Flow v3</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#07060d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -118,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 2;
+const VERSION = 3;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -131,14 +131,19 @@ $('ver').textContent = 'v' + VERSION;
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
 let newV = 0;
 async function checkUpdate() {
-  if (location.protocol !== 'https:' || touches.size) return;
+  if (location.protocol !== 'https:') return;
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
-    if (j.v > VERSION) { newV = j.v; $('upd').hidden = false; }
+    if (!(j.v > VERSION) || touches.size) return;
+    newV = j.v;
+    // Before Start is tapped, jump straight into the new version. Once per version, so a stale cache can't loop.
+    let tried = 0; try { tried = +sessionStorage.getItem('upTryFlow') || 0; } catch (e) {}
+    if (!started && tried < j.v) { try { sessionStorage.setItem('upTryFlow', j.v); } catch (e) {} location.replace(location.pathname + '?v=' + j.v); return; }
+    $('upd').hidden = false;   // mid-session: never interrupt, just offer the banner
   } catch (e) {}
 }
 $('upd').addEventListener('click', () => location.replace(location.pathname + '?v=' + newV));
-setTimeout(checkUpdate, 1500); setInterval(checkUpdate, 30000);
+checkUpdate(); setInterval(checkUpdate, 30000);   // check the moment the page opens
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ===== Settings ===== */

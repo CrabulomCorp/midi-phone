@@ -136,7 +136,7 @@ input,select{-webkit-user-select:auto;user-select:auto}
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v19</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v20</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <button class="chip" id="cTune">Tune</button>
     <button class="chip" id="cCal" hidden>My zones</button>
@@ -217,17 +217,22 @@ input,select{-webkit-user-select:auto;user-select:auto}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 19;
+const VERSION = 20;
 let newV = 0;
 async function checkUpdate() {
-  if (location.protocol !== 'https:' || play) return;
+  if (location.protocol !== 'https:') return;
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
-    if (j.v > VERSION) { newV = j.v; $('upd').hidden = false; }
+    if (!(j.v > VERSION) || play) return;
+    newV = j.v;
+    // Before Start is tapped, jump straight into the new version. Once per version, so a stale cache can't loop.
+    let tried = 0; try { tried = +sessionStorage.getItem('upTryGrid') || 0; } catch (e) {}
+    if (!started && tried < j.v) { try { sessionStorage.setItem('upTryGrid', j.v); } catch (e) {} location.replace(location.pathname + '?v=' + j.v); return; }
+    $('upd').hidden = false;   // mid-session: never interrupt, just offer the banner
   } catch (e) {}
 }
 document.addEventListener('click', e => { if (e.target.id === 'upd') location.replace(location.pathname + '?v=' + newV); });
-setTimeout(checkUpdate, 1500); setInterval(checkUpdate, 30000);
+checkUpdate(); setInterval(checkUpdate, 30000);   // check the moment the page opens
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ===== Mapping: edit these to try other layouts ===== */
