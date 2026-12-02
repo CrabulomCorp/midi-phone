@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Flow v1</title>
+<title>Flow v2</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#07060d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,6 +25,11 @@ h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 2px;
 h1 small{font:500 12px Archivo,sans-serif;color:var(--dim);margin-left:4px;letter-spacing:0}
 .chip{font-size:13px;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:rgba(7,6,13,.55);color:var(--dim);white-space:nowrap;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .chip.on{color:var(--bg);background:var(--ink);border-color:var(--ink);font-weight:700}
+.keys{gap:4px;flex-wrap:nowrap}
+.keys .chip{padding:6px 0;flex:1 1 0;text-align:center;font-weight:700}
+.keys .chip.on{background:var(--hot);border-color:var(--hot)}
+.keys .chip.md{flex:1.5 1 0}
+.keys .chip.free.on{background:var(--ink);border-color:var(--ink)}
 .chip.frz.on{background:var(--cool);border-color:var(--cool)}
 #hud{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:3;display:grid;grid-template-columns:1fr 1.4fr;gap:8px;pointer-events:none}
 #hud.manual{pointer-events:auto}
@@ -62,6 +67,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <button class="chip" id="cSet">Settings</button>
   </div>
   <div class="row" id="presets"></div>
+  <div class="row keys" id="keys"></div>
 </div>
 
 <div id="hud">
@@ -94,6 +100,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <h3>Settings</h3>
     <label class="set">Pitch runs<select id="sAxis"><option value="v">bottom to top</option><option value="h">left to right</option></select></label>
     <label class="set">Lowest note<input type="range" id="sLow" min="24" max="72" step="1"><b id="vLow"></b></label>
+    <label class="set">Pull to key<input type="range" id="sPull" min="0" max="1" step="0.01"><b id="vPull"></b></label>
     <label class="set">Range<input type="range" id="sRange" min="6" max="60" step="1"><b id="vRange"></b></label>
     <label class="set">Tip starts<input type="range" id="sTipLo" min="-20" max="45" step="1"><b id="vTipLo"></b></label>
     <label class="set">Tip full at<input type="range" id="sTipHi" min="20" max="85" step="1"><b id="vTipHi"></b></label>
@@ -111,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 1;
+const VERSION = 2;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -135,7 +142,7 @@ setTimeout(checkUpdate, 1500); setInterval(checkUpdate, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ===== Settings ===== */
-const DEF = {preset: 'glass', axis: 'v', low: 45, range: 36, tipLo: 5, tipHi: 65, twist: 35, vol: 0.8, sound: 1, midiOut: 'auto', freeze: false, rollZero: 0};
+const DEF = {preset: 'glass', axis: 'v', low: 45, range: 36, tipLo: 5, tipHi: 65, twist: 35, vol: 0.8, sound: 1, midiOut: 'auto', freeze: false, rollZero: 0, key: 0, mode: 'maj', pull: 0.6};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('flow1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('flow1', JSON.stringify(S)); } catch (e) {} };
@@ -461,13 +468,52 @@ function midiOff(v) { if (v && v.note != null) { send([0x80 | v.ch, v.note, 64])
 const pad = $('pad');
 const touches = new Map();
 let started = false;
-function place(v, x, y) {
+/* ===== Key: like accordion buttons. Positions spread evenly over the key's notes, and pitch is pulled onto them. ===== */
+const SCALES = {maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10]};
+let scale = [];   // every in-key MIDI note from 0 to 140
+function buildScale() {
+  scale = [];
+  if (S.key < 0) return;
+  const pcs = SCALES[S.mode].map(x => (x + S.key) % 12);
+  for (let n = 0; n <= 140; n++) if (pcs.includes(n % 12)) scale.push(n);
+}
+const keyOn = () => S.key >= 0 && scale.length > 0;
+function toDeg(m) {   // MIDI pitch to a continuous position in the scale
+  let j = 0; while (j < scale.length - 2 && scale[j + 1] <= m) j++;
+  return j + (m - scale[j]) / (scale[j + 1] - scale[j]);
+}
+function fromDeg(d, snap) {   // and back, with the pull toward the nearest note
+  const j = clamp(Math.floor(d), 0, scale.length - 2), x = clamp(d - j, 0, 1);
+  if (snap) return scale[x < 0.5 ? j : j + 1];
+  const k = 1 + 40 * S.pull * S.pull, a = Math.pow(x, k), b = Math.pow(1 - x, k);
+  return scale[j] + (a / (a + b)) * (scale[j + 1] - scale[j]);
+}
+function place(v, x, y, snap) {
   const W = innerWidth, H = innerHeight;
   const along = S.axis === 'v' ? 1 - y / H : x / W, across = S.axis === 'v' ? x / W : 1 - y / H;
-  v.m = S.low + clamp((along - 0.03) / 0.94, 0, 1) * S.range;
+  const f = clamp((along - 0.03) / 0.94, 0, 1);
+  if (keyOn()) { const d0 = toDeg(S.low), d1 = toDeg(S.low + S.range); v.m = fromDeg(d0 + f * (d1 - d0), snap); }
+  else v.m = S.low + f * S.range;
   v.tm = clamp((across - 0.04) / 0.92, 0, 1);
   v.x = x; v.y = y;
 }
+const KEYS = [['B♭', 10], ['F', 5], ['C', 0], ['G', 7], ['D', 2], ['A', 9], ['E', 4]];
+function keysUI() {
+  $('keys').innerHTML = `<button class="chip free${S.key < 0 ? ' on' : ''}" data-k="-1">Free</button>`
+    + KEYS.map(([n, k]) => `<button class="chip${S.key === k ? ' on' : ''}" data-k="${k}">${n}</button>`).join('')
+    + `<button class="chip md" data-m="1">${S.mode === 'maj' ? 'major' : 'minor'}</button>`;
+}
+// pointerdown, not click, so switching keys mid-phrase is instant even while other fingers play
+$('keys').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.m) S.mode = S.mode === 'maj' ? 'min' : 'maj'; else S.key = +b.dataset.k;
+  save(); buildScale(); keysUI();
+  // Held and frozen notes slide to the new key
+  for (const v of voices) if (v.held || v.frozen) { place(v, v.x, v.y, v.frozen); v.set(false); midiMove(v); }
+});
+['touchstart', 'touchend'].forEach(t => $('keys').addEventListener(t, e => e.preventDefault(), {passive: false}));
+buildScale(); keysUI();
 const ripples = [];
 pad.addEventListener('pointerdown', e => {
   e.preventDefault();
@@ -476,7 +522,7 @@ pad.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch') try { pad.setPointerCapture(e.pointerId); } catch (x) {}
   const v = alloc();
   v.id = e.pointerId; v.held = true; v.frozen = false; v.t0 = performance.now();
-  place(v, e.clientX, e.clientY);
+  place(v, e.clientX, e.clientY, true);          // a tap lands right on a key note
   v.px = e.clientX; v.py = e.clientY; v.pt = v.t0; v.e = 0.7;
   v.trigger(); midiOn(v);
   touches.set(e.pointerId, v);
@@ -524,9 +570,9 @@ presetUI(); freezeUI();
 
 /* ===== Settings sheet ===== */
 const fmt = {
-  low: v => noteName(v), range: v => (v / 12).toFixed(v % 12 ? 1 : 0) + ' oct', tipLo: v => v + '°', tipHi: v => v + '°', twist: v => '±' + v + '°', vol: v => Math.round(v * 100) + '%',
+  low: v => noteName(v), range: v => (v / 12).toFixed(v % 12 ? 1 : 0) + ' oct', tipLo: v => v + '°', tipHi: v => v + '°', twist: v => '±' + v + '°', vol: v => Math.round(v * 100) + '%', pull: v => v < 0.02 ? 'glide' : v > 0.98 ? 'snap' : Math.round(v * 100) + '%',
 };
-const SL = {sLow: 'low', sRange: 'range', sTipLo: 'tipLo', sTipHi: 'tipHi', sTwist: 'twist', sVol: 'vol'};
+const SL = {sLow: 'low', sRange: 'range', sTipLo: 'tipLo', sTipHi: 'tipHi', sTwist: 'twist', sVol: 'vol', sPull: 'pull'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
   $('sAxis').value = S.axis; $('sSound').value = S.sound ? '1' : '0';
@@ -581,7 +627,8 @@ function resize() {
 addEventListener('resize', resize); resize();
 const hueOf = tm => 190 + tm * 150;     // cyan (soft) to magenta and orange (wild)
 function posOf(m) {   // screen coordinate along the pitch axis
-  const f = 0.03 + ((m - S.low) / S.range) * 0.94;
+  const r = keyOn() ? (() => { const d0 = toDeg(S.low); return (toDeg(m) - d0) / (toDeg(S.low + S.range) - d0); })() : (m - S.low) / S.range;
+  const f = 0.03 + r * 0.94;
   return S.axis === 'v' ? (1 - f) * innerHeight : f * innerWidth;
 }
 let last = performance.now();
@@ -627,11 +674,14 @@ function draw(now) {
   const vert = S.axis === 'v';
   cO.font = '600 11px Archivo, sans-serif'; cO.textBaseline = 'middle';
   for (let m = Math.ceil(S.low); m <= S.low + S.range; m++) {
-    const p = posOf(m), isC = ((m % 12) + 12) % 12 === 0;
-    cO.strokeStyle = isC ? 'rgba(244,239,230,.13)' : 'rgba(244,239,230,.07)';
+    const pc = ((m % 12) + 12) % 12;
+    if (keyOn() && !scale.includes(m)) continue;     // in a key, only its notes get guides
+    const p = posOf(m), isC = keyOn() ? pc === S.key : pc === 0;
+    cO.strokeStyle = isC ? (keyOn() ? 'rgba(255,210,63,.32)' : 'rgba(244,239,230,.13)') : 'rgba(244,239,230,.1)';
     cO.lineWidth = 1; cO.beginPath();
-    if (vert) { if (isC) { cO.moveTo(0, p); cO.lineTo(innerWidth, p); } else { cO.moveTo(0, p); cO.lineTo(7, p); cO.moveTo(innerWidth - 7, p); cO.lineTo(innerWidth, p); } }
-    else { if (isC) { cO.moveTo(p, 0); cO.lineTo(p, innerHeight); } else { cO.moveTo(p, 0); cO.lineTo(p, 7); cO.moveTo(p, innerHeight - 7); cO.lineTo(p, innerHeight); } }
+    const L = keyOn() ? 26 : 7;
+    if (vert) { if (isC) { cO.moveTo(0, p); cO.lineTo(innerWidth, p); } else { cO.moveTo(0, p); cO.lineTo(L, p); cO.moveTo(innerWidth - L, p); cO.lineTo(innerWidth, p); } }
+    else { if (isC) { cO.moveTo(p, 0); cO.lineTo(p, innerHeight); } else { cO.moveTo(p, 0); cO.lineTo(p, L); cO.moveTo(p, innerHeight - L); cO.lineTo(p, innerHeight); } }
     cO.stroke();
     if (isC) { cO.fillStyle = 'rgba(244,239,230,.35)'; if (vert) cO.fillText(noteName(m), 10, p - 8); else cO.fillText(noteName(m), p + 4, innerHeight * 0.5); }
   }
