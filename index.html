@@ -80,7 +80,7 @@ button:active{background:var(--ink);color:var(--bg)}
 
 <div class="app">
   <header>
-    <h1>MIDI Phone</h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v7</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
@@ -110,7 +110,7 @@ button:active{background:var(--ink);color:var(--bg)}
 <div class="sheet" id="start">
   <div class="card">
     <h2>Point, then press</h2>
-    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column. Sweep down each column, left to right, for A B C D E F G.</p>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column.</p>
     <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
     <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
     <button class="go" id="bGo">Start playing</button>
@@ -141,8 +141,8 @@ button:active{background:var(--ink);color:var(--bg)}
 /* ===== Mapping: edit these to try other layouts ===== */
 // Grid rows top to bottom, columns left to right. null = empty cell (falls back to the note above it).
 const LAYOUT = [
-  ['A', 'D', 'F'],
-  ['B', 'E', 'G'],
+  ['A', 'E', 'F'],
+  ['B', 'D', 'G'],
   ['C', null, null],
 ];
 // MIDI note for each letter. A and B sit below C so sweeping column by column climbs A3 B3 C4 D4 E4 F4 G4.
@@ -303,26 +303,37 @@ function listOutputs() {
 const ch = () => clamp(S.ch | 0, 1, 16) - 1;
 
 /* ===== Synth ===== */
-let ac = null, V = null;
-function synthOn(n, vel) {
-  if (!ac || !+S.synth) return;
-  const t = ac.currentTime;
-  if (V) { V.o.frequency.setTargetAtTime(hz(n), t, 0.015); V.o2.frequency.setTargetAtTime(hz(n), t, 0.015); return; }
+let ac = null, V = null, P = null;
+// One voice that is built once and never stops, so a note-on is just a gain change (no node setup on the touch).
+function buildVoice() {
+  if (P || !ac) return;
   const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
   o.type = S.wave; o2.type = 'triangle'; o2.detune.value = -1200;
-  o.frequency.value = o2.frequency.value = hz(n);
-  f.type = 'lowpass'; f.Q.value = 4; f.frequency.value = 600 + vel * 30;
+  f.type = 'lowpass'; f.Q.value = 4; g.gain.value = 0;
   lfo.frequency.value = 5.6; lg.gain.value = 0; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
-  const peak = 0.06 + (vel / 127) * 0.22;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.008); g.gain.setTargetAtTime(peak * 0.75, t + 0.01, 0.25);
   o.connect(f); o2.connect(f); f.connect(g); g.connect(ac.destination);
-  [o, o2, lfo].forEach(x => x.start(t));
-  V = {o, o2, f, g, lg, lfo, base: f.frequency.value};
+  [o, o2, lfo].forEach(x => x.start());
+  P = {o, o2, f, g, lg, lfo, base: 2000};
+}
+function synthOn(n, vel) {
+  if (!ac || !+S.synth) return;
+  buildVoice();
+  const t = ac.currentTime;
+  if (V) { V.o.frequency.setTargetAtTime(hz(n), t, 0.015); V.o2.frequency.setTargetAtTime(hz(n), t, 0.015); return; }
+  const v = P;
+  if (v.o.type !== S.wave) v.o.type = S.wave;
+  [v.o.frequency, v.o2.frequency].forEach(x => { x.cancelScheduledValues(t); x.setValueAtTime(hz(n), t); });
+  v.o.detune.cancelScheduledValues(t); v.o.detune.setValueAtTime(0, t); v.o2.detune.cancelScheduledValues(t); v.o2.detune.setValueAtTime(-1200, t);
+  v.base = 600 + vel * 30; v.f.frequency.cancelScheduledValues(t); v.f.frequency.setValueAtTime(v.base, t);
+  v.lg.gain.cancelScheduledValues(t); v.lg.gain.setValueAtTime(0, t);
+  const peak = 0.06 + (vel / 127) * 0.22;
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t);
+  v.g.gain.linearRampToValueAtTime(peak, t + 0.003); v.g.gain.setTargetAtTime(peak * 0.75, t + 0.004, 0.25);
+  V = v;
 }
 function synthOff(tc = 0.06) {
   if (!V) return; const t = ac.currentTime, v = V; V = null;
   v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.setTargetAtTime(0, t, tc);
-  [v.o, v.o2, v.lfo].forEach(x => x.stop(t + tc * 8));
 }
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -463,7 +474,7 @@ setInterval(() => {
   const f = v => v == null ? '–' : Math.round(v);
   const tw = play && play.rollAt != null ? wrap(O.roll - play.rollAt) : 0;
   const srcName = src === 'sensor' ? 'gyro sensor' : src === 'deviceorientation' ? 'orientation' : src === 'deviceorientationabsolute' ? 'compass orientation' : 'none';
-  $('sDbg').textContent = `source ${srcName} · ${rate}/s` + (nullAlpha ? ` · no left/right data (${nullAlpha})` : '') + (apiErr ? ` · sensor API: ${apiErr}` : '');
+  $('sDbg').textContent = `source ${srcName} · ${rate}/s` + (nullAlpha ? ` · no left/right data (${nullAlpha})` : '') + (apiErr ? ` · sensor API: ${apiErr}` : '') + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
   $('sRaw').textContent = O.got && C.set
     ? `up ${f(O.elev - C.elev)}° · left ${f(wrap(O.yaw - C.yaw))}° · twist ${f(wrap(O.roll - C.roll))}°`
     : `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
@@ -472,7 +483,7 @@ setInterval(() => {
 $('bGo').addEventListener('click', async () => {
   const perms = askMotion();
   startSensorApi();
-  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'}); ac.resume(); buildVoice(); } catch (e) {}
   await perms;
   $('start').hidden = true; started = true; startedAt = performance.now();
   try { if (navigator.requestMIDIAccess) { midi = await navigator.requestMIDIAccess(); midi.onstatechange = listOutputs; listOutputs(); } } catch (e) {}
