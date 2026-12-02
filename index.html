@@ -77,7 +77,7 @@ footer button{padding:0 11px}
 .row select{font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);max-width:14em}
 .note-s{font-size:13px;color:var(--dim)}
 .app{grid-template-rows:auto auto auto auto minmax(0,1fr) auto minmax(0,1.15fr) auto}
-.reach{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.reach{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .reach label{display:grid;gap:2px;font-size:12px;color:var(--dim)}
 .reach b{color:var(--ink);font-weight:700}
 .reach input{width:100%;accent-color:var(--hot);height:24px;margin:0}
@@ -101,14 +101,15 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v15</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v16</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <select class="chip on" id="cSound" aria-label="Sound"><option value="synth">Synth</option><option value="trumpet">Trumpet</option><option value="off">Sound off</option></select>
   </header>
   <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><code id="sDbg">source none</code><button id="bEnable" hidden>Enable motion</button></div>
   <div class="reach" aria-label="How far to move">
-    <label>Up/down <b id="vRow"></b><input type="range" id="rRow" min="5" max="45" step="1"></label>
+    <label>Low row <b id="vLow"></b><input type="range" id="rLow" min="-20" max="40" step="1"></label>
+    <label>Row size <b id="vRow"></b><input type="range" id="rRow" min="8" max="45" step="1"></label>
     <label>Twist <b id="vCol"></b><input type="range" id="rCol" min="5" max="45" step="1"></label>
     <label>Swing <b id="vSw"></b><input type="range" id="rSw" min="8" max="50" step="1"></label>
   </div>
@@ -165,7 +166,7 @@ select.chip.on{background-image:linear-gradient(45deg,transparent 50%,currentCol
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 15;
+const VERSION = 16;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -196,11 +197,12 @@ const PC = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
 const NOTE_NUM = new Proxy({}, {get: (_, n) => PC[n[0]] + 12 * (+n.slice(1) + 1)});   // 'C4' -> 60
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
-const DEFAULTS = {rowDeg: 44, colDeg: 30, swingReach: 20, hyst: 5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
+const DEFAULTS = {rowDeg: 30, lowEdge: 10, colDeg: 16, swingReach: 20, hyst: 5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
   rollMode: 'vibrato', colAxis: 'roll', swing: 0, endless: 0, smooth: 0.5, ch: 1, sound: 'synth', wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone5') || '{}')); } catch (e) {}
+if (!S.mig16) { S.rowDeg = 30; S.lowEdge = 10; S.colDeg = 16; S.mig16 = 1; }   // rows now measured from the horizon
 if (!S.mig15) { S.swing = 0; S.mig15 = 1; if (S.synth === 0 || S.synth === '0') S.sound = 'off'; }   // swing octave now defaults off
 const save = () => { try { localStorage.setItem('midiphone5', JSON.stringify(S)); } catch (e) {} };
 
@@ -301,7 +303,9 @@ addEventListener('deviceorientationabsolute', onOrient);
 function recenter() { C.elev = O.elev; C.yaw = O.yaw; C.roll = O.roll; C.set = true; if (O.got) aimFromSensors(); }
 function aimFromSensors() {
   if (!C.set) return;
-  const rt = 1 - (O.elev - C.elev) / S.rowDeg;
+  // Rows are measured from the horizon, not from Recenter: below lowEdge = bottom row,
+  // lowEdge..lowEdge+rowDeg = middle row, above that = top row.
+  const rt = 1 - (O.elev - (S.lowEdge + S.rowDeg / 2)) / S.rowDeg;
   const ct = S.colAxis === 'yaw' ? 1 - wrap(O.yaw - C.yaw) / S.colDeg : 1 + wrap(O.roll - C.roll) / S.colDeg;   // tilt right / swing left
   const k = clamp(+S.smooth || 0, 0, 0.95);        // smoothing: 0 = raw, higher = steadier but laggier
   rowF = rowF * k + rt * (1 - k); colF = colF * k + ct * (1 - k);
@@ -324,7 +328,8 @@ function pickSwing() {
   if (n !== swingOct) { swingOct = n; if (play) retarget(); }
 }
 function pickZone() {
-  const h = 0.5 + S.hyst / Math.max(S.rowDeg, 1), hc = 0.5 + S.hyst / Math.max(S.colDeg, 1);
+  // hysteresis: up to S.hyst degrees, but never more than 15% of a zone so small zones stay responsive
+  const h = 0.5 + Math.min(S.hyst, 0.15 * S.rowDeg) / Math.max(S.rowDeg, 1), hc = 0.5 + Math.min(S.hyst, 0.15 * S.colDeg) / Math.max(S.colDeg, 1);
   const r = clamp(Math.round(rowF), 0, 2), c = S.endless ? Math.round(colF) : clamp(Math.round(colF), 0, 2);
   if (r !== row && Math.abs(rowF - row) > h) row = r;
   if (c !== col && Math.abs(colF - col) > hc) col = c;
@@ -566,7 +571,7 @@ setInterval(() => {
   const srcName = src === 'sensor' ? 'gyro sensor' : src === 'deviceorientation' ? 'orientation' : src === 'deviceorientationabsolute' ? 'compass orientation' : 'none';
   $('sDbg').textContent = `source ${srcName} · ${rate}/s` + (nullAlpha ? ` · no left/right data (${nullAlpha})` : '') + (apiErr ? ` · sensor API: ${apiErr}` : '') + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
   $('sRaw').textContent = O.got && C.set
-    ? `up ${f(O.elev - C.elev)}° · left ${f(wrap(O.yaw - C.yaw))}° · twist ${f(wrap(O.roll - C.roll))}°`
+    ? `up ${f(O.elev)}° · left ${f(wrap(O.yaw - C.yaw))}° · twist ${f(wrap(O.roll - C.roll))}°`
     : `α ${f(raw && raw[0])} β ${f(raw && raw[1])} γ ${f(raw && raw[2])} · ${evCount} ev`;
   sensorCheck();
 }, 250);
@@ -631,11 +636,13 @@ const endUI = () => $('bEndless').classList.toggle('on', !!+S.endless);
 $('bEndless').addEventListener('click', () => { S.endless = +S.endless ? 0 : 1; if (!S.endless) col = clamp(col, 0, 2); save(); endUI(); });
 // Reach sliders: degrees you must move from center to leave the middle zone (a zone is twice that wide).
 function reachUI() {
-  $('rRow').value = Math.round(S.rowDeg / 2); $('vRow').textContent = Math.round(S.rowDeg / 2) + '°';
+  $('rRow').value = S.rowDeg; $('vRow').textContent = S.rowDeg + '°';
+  $('rLow').value = S.lowEdge; $('vLow').textContent = '<' + S.lowEdge + '°';
   $('rCol').value = Math.round(S.colDeg / 2); $('vCol').textContent = Math.round(S.colDeg / 2) + '°';
   $('rSw').value = S.swingReach; $('vSw').textContent = S.swingReach + '°';
 }
-$('rRow').addEventListener('input', e => { S.rowDeg = 2 * e.target.value; reachUI(); save(); });
+$('rRow').addEventListener('input', e => { S.rowDeg = +e.target.value; reachUI(); save(); });
+$('rLow').addEventListener('input', e => { S.lowEdge = +e.target.value; reachUI(); save(); });
 $('rCol').addEventListener('input', e => { S.colDeg = 2 * e.target.value; reachUI(); save(); });
 $('rSw').addEventListener('input', e => { S.swingReach = +e.target.value; reachUI(); save(); });
 $('cSound').addEventListener('change', e => { S.sound = e.target.value; if (S.sound === 'off') synthOff(); sendProgram(); save(); status(); });
