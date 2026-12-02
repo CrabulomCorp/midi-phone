@@ -75,7 +75,14 @@ footer button{padding:0 11px}
 .row input[type=number]{width:5.5em;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
 .row select{font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);max-width:14em}
 .note-s{font-size:13px;color:var(--dim)}
-.app{grid-template-rows:auto auto minmax(0,1fr) auto minmax(0,1.15fr) auto}
+.app{grid-template-rows:auto auto auto minmax(0,1fr) auto minmax(0,1.15fr) auto}
+.ostrip{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+.olev{display:flex;flex:1;gap:4px}
+.olev i{flex:1;font-style:normal;text-align:center;padding:5px 0;border-radius:8px;background:var(--panel);border:1px solid var(--line);font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums}
+.olev i.on{background:var(--hot);border-color:var(--hot);color:var(--bg)}
+.olev.off{opacity:.45}
+.tog{min-height:34px;padding:0 10px;font-size:13px}
+.tog.on{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .sens{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--dim);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
 .sens.bad{border-color:var(--sharp);color:var(--ink);background:color-mix(in srgb,var(--sharp) 14%,var(--bg))}
 .sens.ok{border-color:var(--line)}
@@ -86,12 +93,13 @@ footer button{padding:0 11px}
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v12</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v13</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
   </header>
   <div class="sens" id="sens"><span id="sMsg">Tap Start to turn on motion sensors.</span><code id="sRaw">α – β – γ – · 0 ev</code><code id="sDbg">source none</code><button id="bEnable" hidden>Enable motion</button></div>
+  <div class="ostrip"><span>Swing octave</span><div class="olev" id="olev"><i>−2</i><i>−1</i><i>0</i><i>+1</i><i>+2</i></div><button class="tog" id="bEndless">Endless</button></div>
   <div class="grid" id="grid" aria-label="Aim grid"></div>
   <div class="readout">
     <div class="note idle" id="note">–</div>
@@ -132,6 +140,7 @@ footer button{padding:0 11px}
     <label class="row">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
     <label class="row">Built-in synth<select id="sSynth"><option value="1">On</option><option value="0">Off</option></select></label>
     <label class="row">Synth wave<select id="sWave"><option>sawtooth</option><option>triangle</option><option>square</option><option>sine</option></select></label>
+    <label class="row">Swing for octave (Twist mode)<select id="sSwing"><option value="1">On</option><option value="0">Off</option></select></label>
     <label class="row">Columns follow<select id="sAxis"><option value="yaw">Point left/right</option><option value="roll">Twist left/right</option></select></label>
     <label class="row">Expression controls<select id="sRoll"><option value="vibrato">Vibrato (CC1)</option><option value="filter">Filter (CC74)</option></select></label>
     <label class="row">Degrees per row<input type="number" id="sRow" min="4" max="45"></label>
@@ -147,7 +156,7 @@ footer button{padding:0 11px}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 12;
+const VERSION = 13;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -168,12 +177,18 @@ const LAYOUT = [
   ['D4', 'G4', 'C5'],
   ['E4', 'F4', 'D5'],
 ];
+// Endless snake: column k holds scale steps 3k..3k+2, running down on even columns and up on odd ones.
+// Columns 0-2 give exactly the grid above; columns beyond carry on into the next or previous octave.
+function snakeNote(r, k) {
+  const d = 3 * k + (k % 2 === 0 ? r : 2 - r), o = Math.floor(d / 7), i = ((d % 7) + 7) % 7;
+  return 'CDEFGAB'[i] + (4 + o);
+}
 const PC = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
 const NOTE_NUM = new Proxy({}, {get: (_, n) => PC[n[0]] + 12 * (+n.slice(1) + 1)});   // 'C4' -> 60
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
 const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
-  rollMode: 'vibrato', colAxis: 'roll', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+  rollMode: 'vibrato', colAxis: 'roll', swing: 1, endless: 0, smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone4') || '{}')); } catch (e) {}
@@ -185,7 +200,16 @@ const D = Math.PI / 180;
 
 /* ===== Grid ===== */
 const grid = $('grid');
-grid.innerHTML = LAYOUT.flat().map((n, i) => `<div class="cell${n ? '' : ' empty'}" data-i="${i}">${n ? n[0] + '<sub style="font-size:.4em;font-weight:500;margin-left:1px">' + n.slice(1) + '</sub>' : ''}</div>`).join('') + '<div class="aim" id="aim"></div>';
+grid.innerHTML = LAYOUT.flat().map((n, i) => `<div class="cell" data-i="${i}"></div>`).join('') + '<div class="aim" id="aim"></div>';
+let gridKey = '';
+function drawCells(page, oct) {
+  const key = page + '/' + oct; if (key === gridKey) return; gridKey = key;
+  cells.forEach((c, i) => {
+    const n = letterAt(Math.floor(i / 3), page * 3 + i % 3);
+    c.classList.toggle('empty', !n);
+    c.innerHTML = n ? n[0] + '<sub style="font-size:.4em;font-weight:500;margin-left:1px">' + (+n.slice(1) + oct) + '</sub>' : '';
+  });
+}
 const cells = [...grid.querySelectorAll('.cell')];
 const pad = $('pad');
 pad.style.setProperty('--accrows', BANDS.map(b => `minmax(0,${b[1]}fr)`).join(' '));
@@ -271,17 +295,32 @@ function aimFromSensors() {
   const ct = S.colAxis === 'yaw' ? 1 - wrap(O.yaw - C.yaw) / S.colDeg : 1 + wrap(O.roll - C.roll) / S.colDeg;   // tilt right / swing left
   const k = clamp(+S.smooth || 0, 0, 0.95);        // smoothing: 0 = raw, higher = steadier but laggier
   rowF = rowF * k + rt * (1 - k); colF = colF * k + ct * (1 - k);
+  pickSwing();
   pickZone();
   if (play) modFromRoll();
 }
+// Twist mode: swinging the phone left/right (yaw) picks the octave in wide zones, with a dead band against flicker.
+let swingOct = 0;
+const SWING = [15, 45], SWING_HYST = 5;
+function pickSwing() {
+  if (S.colAxis === 'yaw' || !+S.swing || !O.got) { if (swingOct) { swingOct = 0; if (play) retarget(); } return; }
+  const right = -wrap(O.yaw - C.yaw), a = Math.abs(right);
+  const lvl = z => z < SWING[0] ? 0 : z < SWING[1] ? 1 : 2;
+  const sg = Math.sign(right), nOut = lvl(Math.max(0, a - SWING_HYST)) * sg, nIn = lvl(a + SWING_HYST) * sg;
+  let n = swingOct;
+  if (swingOct !== 0 && sg !== Math.sign(swingOct)) n = nOut;          // swung back past center
+  else if (Math.abs(nOut) > Math.abs(swingOct)) n = nOut;               // clearly further out
+  else if (Math.abs(nIn) < Math.abs(swingOct)) n = nIn;                 // clearly further in
+  if (n !== swingOct) { swingOct = n; if (play) retarget(); }
+}
 function pickZone() {
   const h = 0.5 + S.hyst / Math.max(S.rowDeg, 1), hc = 0.5 + S.hyst / Math.max(S.colDeg, 1);
-  const r = clamp(Math.round(rowF), 0, 2), c = clamp(Math.round(colF), 0, 2);
+  const r = clamp(Math.round(rowF), 0, 2), c = S.endless ? Math.round(colF) : clamp(Math.round(colF), 0, 2);
   if (r !== row && Math.abs(rowF - row) > h) row = r;
   if (c !== col && Math.abs(colF - col) > hc) col = c;
   if (play) retarget();
 }
-function letterAt(r, c) { return LAYOUT[r][c]; }   // null = empty cell: silence while aimed there
+function letterAt(r, c) { return S.endless ? snakeNote(r, c) : (LAYOUT[r] || [])[c] || null; }   // null = empty cell: silence while aimed there
 
 // Sim aiming: drag on the grid when there are no sensors
 grid.addEventListener('pointerdown', e => { if (!O.got) { sim = true; grid.setPointerCapture(e.pointerId); simAim(e); } });
@@ -362,7 +401,8 @@ const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 
 /* ===== Playing ===== */
 let play = null, two = null, octShift = 0, cur = null, letter = 'G4', accid = 0, bendSemi = 0, mod = 0, vel = 0;
-function noteNum() { return NOTE_NUM[letter] + accid + 12 * (S.octave + octShift); }
+const totOct = () => S.octave + octShift + swingOct;
+function noteNum() { return NOTE_NUM[letter] + accid + 12 * totOct(); }
 function attack(y, pressure) {
   accid = bandAt(y);
   const go = () => {
@@ -524,7 +564,7 @@ $('oUp').addEventListener('click', () => { S.octave = clamp(S.octave + 1, -3, 3)
 $('oDn').addEventListener('click', () => { S.octave = clamp(S.octave - 1, -3, 3); octUI(); save(); });
 
 /* ===== Settings ===== */
-const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sAxis: 'colAxis', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sSmooth: 'smooth', sVel: 'velSens'};
+const F = {sCh: 'ch', sSynth: 'synth', sWave: 'wave', sRoll: 'rollMode', sAxis: 'colAxis', sSwing: 'swing', sRow: 'rowDeg', sCol: 'colDeg', sBend: 'bendRange', sSmooth: 'smooth', sVel: 'velSens'};
 $('bSet').addEventListener('click', () => { for (const k in F) $(k).value = S[F[k]]; $('set').hidden = false; });
 $('bClose').addEventListener('click', () => {
   for (const k in F) { const v = $(k).value; S[F[k]] = $(k).type === 'number' ? (v === '' || isNaN(+v) ? DEFAULTS[F[k]] : +v) : v; }
@@ -538,13 +578,17 @@ $('bClose').addEventListener('click', () => {
 const NAMES = {1: '♯', 0: '', '-1': '♭'};
 function frame() {
   const aim = $('aim');
-  aim.style.left = clamp((colF + 0.5) / 3, 0, 1) * 100 + '%'; aim.style.top = clamp((rowF + 0.5) / 3, 0, 1) * 100 + '%';
-  const target = letterAt(row, col), hot = row * 3 + col;
+  const page = S.endless ? Math.floor(col / 3) : 0;
+  drawCells(page, totOct());
+  [...$('olev').children].forEach((x, i) => x.classList.toggle('on', i - 2 === swingOct));
+  $('olev').classList.toggle('off', S.colAxis === 'yaw' || !+S.swing);
+  aim.style.left = clamp((colF - page * 3 + 0.5) / 3, 0, 1) * 100 + '%'; aim.style.top = clamp((rowF + 0.5) / 3, 0, 1) * 100 + '%';
+  const target = letterAt(row, col), hot = row * 3 + (col - page * 3);
   cells.forEach((c, i) => { c.classList.toggle('lit', i === hot); c.classList.toggle('playing', i === hot && cur != null); });
   bands.forEach(b => b.classList.toggle('act', cur != null && +b.dataset.a === accid));
   const nEl = $('note');
-  if (cur != null) { nEl.textContent = letter[0] + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * (S.octave + octShift)) / 12) - 1); nEl.classList.remove('idle'); }
-  else { nEl.textContent = target ? target[0] + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1) : 'Rest'; nEl.classList.add('idle'); }
+  if (cur != null) { nEl.textContent = letter[0] + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * totOct()) / 12) - 1); nEl.classList.remove('idle'); }
+  else { nEl.textContent = target ? target[0] + (Math.floor((NOTE_NUM[target] + 12 * totOct()) / 12) - 1) : 'Rest'; nEl.classList.add('idle'); }
   $('mVel').style.width = (cur != null ? vel / 127 * 100 : 0) + '%'; $('tVel').textContent = cur != null ? vel : '–';
   const bw = bendSemi / S.bendRange * 50; const mb = $('mBend');
   mb.style.left = (bw < 0 ? 50 + bw : 50) + '%'; mb.style.width = Math.abs(bw) + '%'; $('tBend').textContent = (bendSemi > 0 ? '+' : '') + bendSemi.toFixed(1);
@@ -556,7 +600,9 @@ function modeUI() { $('mPoint').classList.toggle('on', S.colAxis === 'yaw'); $('
 function setMode(m) { S.colAxis = m; save(); recenter(); modeUI(); }
 $('mPoint').addEventListener('click', () => setMode('yaw'));
 $('mTwist').addEventListener('click', () => setMode('roll'));
-octUI(); modeUI(); status();
+const endUI = () => $('bEndless').classList.toggle('on', !!+S.endless);
+$('bEndless').addEventListener('click', () => { S.endless = +S.endless ? 0 : 1; if (!S.endless) col = clamp(col, 0, 2); save(); endUI(); });
+octUI(); modeUI(); endUI(); status();
 requestAnimationFrame(frame);
 }
 </script>
