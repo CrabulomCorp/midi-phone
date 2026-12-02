@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Flow v3</title>
+<title>Flow v4</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#07060d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -9,7 +9,7 @@
 <style>
 /* FLOW: a continuous touch-and-motion instrument. No steps anywhere.
    Pitch glides along the long side of the screen, tone across it.
-   Tip the phone up to open the filter, twist left for space, right for warp. */
+   Tip the phone up to swell like bellows, twist for in-key harmony, shake for vibrato. */
 :root{color-scheme:dark;--bg:#07060d;--panel:#13111f;--line:#2c2842;--ink:#f4efe6;--dim:#958fab;--hot:#ffd23f;--cool:#5de0ff;--warm:#ff5ac8}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,select{-webkit-user-select:auto;user-select:auto}
@@ -31,11 +31,12 @@ h1 small{font:500 12px Archivo,sans-serif;color:var(--dim);margin-left:4px;lette
 .keys .chip.md{flex:1.5 1 0}
 .keys .chip.free.on{background:var(--ink);border-color:var(--ink)}
 .chip.frz.on{background:var(--cool);border-color:var(--cool)}
-#hud{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:3;display:grid;grid-template-columns:1fr 1.4fr;gap:8px;pointer-events:none}
+#hud{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:3;display:grid;grid-template-columns:1fr .8fr 1.4fr;gap:8px;pointer-events:none}
 #hud.manual{pointer-events:auto}
 .m{position:relative;height:26px;border-radius:99px;border:1px solid var(--line);background:rgba(7,6,13,.55);overflow:hidden;touch-action:none}
 .m i{position:absolute;top:0;bottom:0;left:0;width:0;background:linear-gradient(90deg,#3a2f7a,var(--hot));opacity:.75}
 .m.tw i{background:var(--cool)}
+.m.sh i{background:linear-gradient(90deg,#3a2f7a,var(--warm))}
 .m.tw i.w{background:var(--warm)}
 .m.tw::after{content:'';position:absolute;left:50%;top:4px;bottom:4px;width:1px;background:var(--dim);opacity:.6}
 .m span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11.5px;letter-spacing:.06em;color:var(--ink);text-shadow:0 1px 3px #000}
@@ -71,8 +72,9 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 </div>
 
 <div id="hud">
-  <div class="m" id="mTip"><i id="fTip"></i><span>TIP · FILTER</span></div>
-  <div class="m tw" id="mTw"><i id="fTw"></i><span><em>◂ space</em><em>TWIST</em><em>warp ▸</em></span></div>
+  <div class="m" id="mTip"><i id="fTip"></i><span>TIP · SWELL</span></div>
+  <div class="m sh" id="mSh"><i id="fSh"></i><span>SHAKE</span></div>
+  <div class="m tw" id="mTw"><i id="fTw"></i><span><em>◂ 8ve</em><em>TWIST</em><em>3rd 5th ▸</em></span></div>
 </div>
 
 <button id="upd" hidden>New version ready · tap to reload</button>
@@ -86,8 +88,9 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Slide across</dt><dd>Tone: soft on the left, wild on the right.</dd>
       <dt>Tap</dt><dd>A pluck that rings out.</dd>
       <dt>Hold and wiggle</dt><dd>Moving fast pumps energy into the sound.</dd>
-      <dt>Tip up</dt><dd>From level to well up opens the filter.</dd>
-      <dt>Twist</dt><dd>Left for echoes and space, right for warble and grit.</dd>
+      <dt>Tip up</dt><dd>Like squeezing bellows: level is soft, tipped up is full.</dd>
+      <dt>Twist</dt><dd>Right adds a third, then a fifth. Left adds an octave below. Always in key.</dd>
+      <dt>Shake</dt><dd>Vibrato. Shake harder for more.</dd>
       <dt>Many fingers</dt><dd>Each one is its own voice.</dd>
     </dl>
     <p id="sMsg"></p>
@@ -105,10 +108,11 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <label class="set">Tip starts<input type="range" id="sTipLo" min="-20" max="45" step="1"><b id="vTipLo"></b></label>
     <label class="set">Tip full at<input type="range" id="sTipHi" min="20" max="85" step="1"><b id="vTipHi"></b></label>
     <label class="set">Twist reach<input type="range" id="sTwist" min="10" max="70" step="1"><b id="vTwist"></b></label>
+    <label class="set">Shake needs<input type="range" id="sShake" min="0.5" max="5" step="0.1"><b id="vShake"></b></label>
     <label class="set">Volume<input type="range" id="sVol" min="0" max="1" step="0.01"><b id="vVol"></b></label>
     <label class="set">Built-in sound<select id="sSound"><option value="1">On</option><option value="0">Off (MIDI only)</option></select></label>
     <label class="set">MIDI out<select id="sMidi"><option value="">None</option></select></label>
-    <p style="font-size:12.5px">MIDI is MPE style: each finger gets its own channel (2 to 9) with a ±48 semitone bend, CC74 for tone and channel pressure for energy. Tip sends CC1 and twist sends CC2 (64 is level) on channel 1.</p>
+    <p style="font-size:12.5px">MIDI is MPE style: each finger gets its own channel (2 to 9) with a ±48 semitone bend, CC74 for tone and channel pressure for energy. Tip sends CC11, shake CC1 and twist CC2 (64 is level) on channel 1. Harmony layers are built-in sound only.</p>
     <button class="btn" id="bZero">Set twist zero to how I hold it now</button>
     <p class="dbg" id="sDbg"></p>
     <button class="go" id="bDone">Done</button>
@@ -118,7 +122,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 3;
+const VERSION = 4;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -147,7 +151,7 @@ checkUpdate(); setInterval(checkUpdate, 30000);   // check the moment the page o
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ===== Settings ===== */
-const DEF = {preset: 'glass', axis: 'v', low: 45, range: 36, tipLo: 5, tipHi: 65, twist: 35, vol: 0.8, sound: 1, midiOut: 'auto', freeze: false, rollZero: 0, key: 0, mode: 'maj', pull: 0.6};
+const DEF = {preset: 'glass', axis: 'v', low: 45, range: 36, tipLo: 5, tipHi: 65, twist: 35, vol: 0.8, sound: 1, midiOut: 'auto', freeze: false, rollZero: 0, shakeMin: 1.5, key: 0, mode: 'maj', pull: 0.6};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('flow1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('flow1', JSON.stringify(S)); } catch (e) {} };
@@ -166,7 +170,7 @@ if (!PRESETS[S.preset]) S.preset = 'glass';
 
 /* ===== Audio engine: built once on Start and left running, so touches sound instantly ===== */
 let ac = null, bus, outG, drvIn, drvOut, mfilt, dSend, dL, dR, fbLR, fbRL, dTone, rSend, lfo, lfoAmt, noiseBuf;
-const NV = 8;            // voices = fingers
+const NV = 6;            // voices = fingers
 let voices = [];
 
 function T(p, v, tc) {
@@ -222,35 +226,43 @@ function buildEngine() {
   buildVoices();
 }
 
+// Each finger plays up to four layers of the same sound: the note itself, plus a third, a fifth and an octave below.
+// Twist fades the harmony layers in. In a key they follow the key, so the harmony always fits.
+const HARM = 4;
 class Voice {
   constructor(i, P) {
     this.i = i; this.P = P; this.ch = 1 + i; this.params = []; this.src = [];
     this.held = false; this.frozen = false; this.id = null; this.t0 = 0; this.hold = 0;
     this.m = 60; this.tm = 0.5; this.e = 0; this.x = 0; this.y = 0; this.px = 0; this.py = 0; this.pt = 0; this.note = null; this.vis = 0;
     this.out = ac.createGain(); this.out.gain.value = 0;
-    this.vf = ac.createBiquadFilter(); this.vf.type = 'lowpass'; this.vf.Q.value = 0.8;
+    this.vf = ac.createBiquadFilter(); this.vf.type = 'lowpass'; this.vf.Q.value = 0.7;
     this.vf.connect(this.out);
     if (ac.createStereoPanner) { this.pan = ac.createStereoPanner(); this.out.connect(this.pan); this.pan.connect(bus); } else this.out.connect(bus);
-    const f0 = 220;
+    this.layers = Array.from({length: HARM}, (_, k) => this.layer(k));
+  }
+  layer(k) {
+    const P = this.P, f0 = 220, L = {g: ac.createGain()};
+    L.g.gain.value = k ? 0 : 1; L.g.connect(this.vf);
     if (P.fm) {
-      this.car = this.osc('sine', f0); this.mod = this.osc('sine', f0 * P.ratio);
-      this.fmAmt = ac.createGain(); this.fmAmt.gain.value = 0;
-      this.mod.connect(this.fmAmt); this.fmAmt.connect(this.car.frequency);
-      const g = ac.createGain(); g.gain.value = P.fm; this.car.connect(g); g.connect(this.vf);
+      L.car = this.osc('sine', f0); L.mod = this.osc('sine', f0 * P.ratio);
+      L.fmAmt = ac.createGain(); L.fmAmt.gain.value = 0;
+      L.mod.connect(L.fmAmt); L.fmAmt.connect(L.car.frequency);
+      const g = ac.createGain(); g.gain.value = P.fm; L.car.connect(g); g.connect(L.g);
     }
     if (P.saw) {
-      const g = ac.createGain(); g.gain.value = P.saw; g.connect(this.vf);
-      this.saws = [0, 1, 2].map(() => { const o = this.osc('sawtooth', f0); o.connect(g); return o; });
+      const g = ac.createGain(); g.gain.value = P.saw; g.connect(L.g);
+      L.saws = [0, 1, 2].map(() => { const o = this.osc('sawtooth', f0); o.connect(g); return o; });
     }
     if (P.noise) {
-      this.nz = ac.createBufferSource(); this.nz.buffer = noiseBuf; this.nz.loop = true; this.nz.start(0, Math.random() * 1.9); this.src.push(this.nz);
-      this.bp = ac.createBiquadFilter(); this.bp.type = 'bandpass';
-      this.bp2 = ac.createBiquadFilter(); this.bp2.type = 'bandpass';
-      this.nzG = ac.createGain(); this.nzG.gain.value = 0;
+      L.nz = ac.createBufferSource(); L.nz.buffer = noiseBuf; L.nz.loop = true; L.nz.start(0, Math.random() * 1.9); this.src.push(L.nz);
+      L.bp = ac.createBiquadFilter(); L.bp.type = 'bandpass';
+      L.bp2 = ac.createBiquadFilter(); L.bp2.type = 'bandpass';
+      L.nzG = ac.createGain(); L.nzG.gain.value = 0;
       const g = ac.createGain(); g.gain.value = P.noise;
-      this.nz.connect(this.bp); this.bp.connect(this.bp2); this.bp2.connect(this.nzG); this.nzG.connect(g); g.connect(this.vf);
-      this.lfoTo(this.bp.detune); this.lfoTo(this.bp2.detune);
+      L.nz.connect(L.bp); L.bp.connect(L.bp2); L.bp2.connect(L.nzG); L.nzG.connect(g); g.connect(L.g);
+      this.lfoTo(L.bp.detune); this.lfoTo(L.bp2.detune);
     }
+    return L;
   }
   osc(type, f) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); this.src.push(o); this.lfoTo(o.detune); return o; }
   lfoTo(p) { lfoAmt.connect(p); this.params.push(p); }
@@ -264,27 +276,34 @@ class Voice {
     }, 300);
   }
   base() { return lerp(this.P.idx ? this.P.idx[0] : 0, this.P.idx ? this.P.idx[1] : 0, this.tm); }
+  // Pitch of each layer: 0 the note, 1 a third up, 2 a fifth up, 3 an octave down
+  pitch(k) {
+    const m = this.m;
+    if (k === 0) return m;
+    if (k === 3) return m - 12;
+    if (keyOn()) return fromDegLin(toDeg(m) + (k === 1 ? 2 : 4));
+    return m + (k === 1 ? (S.mode === 'min' ? 3 : 4) : 7);
+  }
   // Push pitch, tone and energy into the audio graph. fast = jump straight there (a new touch).
   set(fast) {
-    const P = this.P, f = mtof(this.m), y = this.tm, tc = fast ? 0 : 0.012, e = Math.min(this.e, 1.5);
-    const now = ac.currentTime;
-    if (this.car) {
-      T(this.car.frequency, f, tc);
-      T(this.mod.frequency, f * P.ratio * (1 + G.warp * 0.37), tc);
-      if (now > this.hold) T(this.fmAmt.gain, f * this.base() * (1 + e * 0.9), 0.03);
-    }
-    if (this.saws) {
-      const sp = lerp(P.spread[0], P.spread[1], y) * (1 + G.warp * 1.5);
-      this.saws.forEach((s, k) => { T(s.frequency, f, tc); T(s.detune, (k - 1) * sp, fast ? 0 : 0.05); });
-    }
-    if (this.bp) {
-      const q = lerp(P.q[0], P.q[1], y);
-      T(this.bp.frequency, f, tc); T(this.bp2.frequency, f, tc);
-      T(this.bp.Q, q, 0.03); T(this.bp2.Q, q * 0.5, 0.03);
-      // Narrow bands pass less noise, so lift them to keep the loudness even
-      T(this.nzG.gain, clamp(0.5 / Math.sqrt((f / q) / (ac.sampleRate / 2)), 0, 160), 0.03);
-    }
-    T(this.vf.frequency, Math.min(18000, f * lerp(P.cut[0], P.cut[1], y) * (1 + e * 1.2)), fast ? 0 : 0.03);
+    const P = this.P, y = this.tm, tc = fast ? 0 : 0.012, e = Math.min(this.e, 1.5), now = ac.currentTime;
+    this.layers.forEach((L, k) => {
+      if (k && !fast && G.harm[k] < 0.001 && L.g.gain.value < 0.001) return;   // silent layer: skip the work
+      const f = mtof(this.pitch(k));
+      if (L.car) {
+        T(L.car.frequency, f, tc); T(L.mod.frequency, f * P.ratio, tc);
+        if (now > this.hold) T(L.fmAmt.gain, f * this.base() * (1 + e * 0.9), 0.03);
+      }
+      if (L.saws) { const sp = lerp(P.spread[0], P.spread[1], y); L.saws.forEach((s, j) => { T(s.frequency, f, tc); T(s.detune, (j - 1) * sp, fast ? 0 : 0.05); }); }
+      if (L.bp) {
+        const q = lerp(P.q[0], P.q[1], y);
+        T(L.bp.frequency, f, tc); T(L.bp2.frequency, f, tc);
+        T(L.bp.Q, q, 0.03); T(L.bp2.Q, q * 0.5, 0.03);
+        // Narrow bands pass less noise, so lift them to keep the loudness even
+        T(L.nzG.gain, clamp(0.5 / Math.sqrt((f / q) / (ac.sampleRate / 2)), 0, 160), 0.03);
+      }
+    });
+    T(this.vf.frequency, Math.min(18000, mtof(this.m) * lerp(P.cut[0], P.cut[1], y) * (1 + e * 1.2)), fast ? 0 : 0.03);
     if (this.pan) T(this.pan.pan, (y - 0.5) * 0.9, 0.05);
   }
   level() { const P = this.P; return P.sus * ((1 - P.bow) + P.bow * Math.min(this.e, 1.2)) * (this.frozen ? 0.85 : 1); }
@@ -295,10 +314,11 @@ class Voice {
     g.linearRampToValueAtTime(Math.min(1.2, lv * P.punch), t + 0.003);
     g.setTargetAtTime(lv, t + 0.004, 0.09);
     this.hold = t + 0.15;
-    if (this.fmAmt) {
-      const f = mtof(this.m), a = this.fmAmt.gain;
+    this.layers.forEach((L, k) => {
+      if (!L.fmAmt) return;
+      const f = mtof(this.pitch(k)), a = L.fmAmt.gain;
       a.cancelScheduledValues(t); a.setValueAtTime(f * (this.base() + 1.5) * 2.2, t); a.setTargetAtTime(f * this.base(), t + 0.002, 0.07);
-    }
+    });
     tick(mtof(this.m), P.tick);
   }
   release(ringOut) {
@@ -336,7 +356,7 @@ function alloc() {
 
 /* ===== Motion: tip (how far the top edge points up) and twist (roll around the long axis) ===== */
 const O = {elev: 30, yaw: 0, roll: 0, got: false};
-const G = {tip: 0.4, twist: 0, tipT: 0.4, twistT: 0, warp: 0, space: 0};
+const G = {tip: 0.5, twist: 0, tipT: 0.5, twistT: 0, shake: 0, shakeT: 0, harm: [1, 0, 0, 0]};
 function angles(a, b, g) {
   const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
   const Y = [-cB * sA, cA * cB, sB];
@@ -410,34 +430,58 @@ function hudDrag(el, fn) {
 }
 hudDrag($('mTip'), v => { G.tipT = v; });
 hudDrag($('mTw'), v => { G.twistT = v * 2 - 1; });
+hudDrag($('mSh'), v => { if (!shakeSeen) G.shakeT = v; });
 function hudDraw() {
   $('fTip').style.width = (G.tip * 100).toFixed(1) + '%';
+  $('fSh').style.width = (G.shake * 100).toFixed(1) + '%';
   const f = $('fTw'), t = G.twist;
   f.style.left = (t < 0 ? 50 + t * 50 : 50) + '%'; f.style.width = (Math.abs(t) * 50).toFixed(1) + '%';
   f.className = t > 0 ? 'w' : '';
 }
 
-/* ===== Globals: tip and twist shape the whole sound ===== */
-let mcc = {tip: -1, tw: -1};
+/* ===== Globals: tip is the bellows, twist adds harmony, shake is vibrato ===== */
+let mcc = {tip: -1, tw: -1, vib: -1};
 function applyGlobals() {
-  const p = G.tip, w = Math.max(0, G.twist), s = Math.max(0, -G.twist), P = PRESETS[S.preset];
-  G.warp = w; G.space = s;
-  T(mfilt.frequency, 260 * Math.pow(2, p * 6.1), 0.03);            // ~260 Hz flat, ~18 kHz tipped way up
-  T(mfilt.Q, 0.7 + 14 * p * (1 - p), 0.05);                         // a resonant sweet spot in the middle
-  T(lfo.frequency, 0.5 + w * w * 14, 0.05);                         // warp: wobble gets faster...
-  T(lfoAmt.gain, w * 35 + w * w * w * 320, 0.05);                   // ...and deeper, up to a wild warble
-  const dr = P.drive + w * 0.9;
-  T(drvIn.gain, 0.6 + dr * 4, 0.05); T(drvOut.gain, 1 / (0.8 + dr * 1.6), 0.05);
-  T(dSend.gain, 0.1 + s * 0.7, 0.05);                                // space: echoes build up...
-  T(fbLR.gain, 0.22 + s * 0.66, 0.05); T(fbRL.gain, 0.22 + s * 0.66, 0.05);
-  T(dL.delayTime, 0.31 * (1 + s * 0.5), 0.4); T(dR.delayTime, 0.46 * (1 + s * 0.5), 0.4);   // ...and stretch
-  T(dTone.frequency, 2400 + s * 3000, 0.1);
-  T(rSend.gain, 0.12 + s * 1.1, 0.05);
-  // MIDI: tip CC1, twist CC2 on channel 1
-  const a = Math.round(p * 127), b = Math.round((G.twist + 1) * 63.5);
-  if (a !== mcc.tip) { mcc.tip = a; send([0xB0, 1, a]); }
-  if (b !== mcc.tw) { mcc.tw = b; send([0xB0, 2, Math.min(127, b)]); }
+  const p = G.tip, t = G.twist, sh = G.shake;
+  // Tip: like an accordion's bellows. Level is soft, tipped up is full. A touch brighter as it swells.
+  const ex = 0.22 + 0.78 * Math.pow(p, 1.2);
+  T(bus.gain, 0.55 * ex, 0.03);
+  T(mfilt.frequency, 3500 + 12000 * p, 0.05);
+  const dr = PRESETS[S.preset].drive;   // each sound's own fixed warmth
+  T(drvIn.gain, 0.6 + dr * 4, 0.1); T(drvOut.gain, 1 / (0.8 + dr * 1.6), 0.1); T(mfilt.Q, 0.7, 0.1);
+  // Twist right: a third, then a fifth on top. Twist left: an octave below.
+  G.harm[1] = clamp(t * 2, 0, 1); G.harm[2] = clamp(t * 2 - 1, 0, 1); G.harm[3] = clamp(-t * 1.3, 0, 1);
+  const lv = [1, 0.62 * G.harm[1], 0.55 * G.harm[2], 0.8 * G.harm[3]];
+  const norm = 1 / Math.sqrt(lv.reduce((a, b) => a + b * b, 0));   // keep loudness even as layers come in
+  for (const v of voices) v.layers.forEach((L, k) => T(L.g.gain, lv[k] * norm, 0.04));
+  // Shake: vibrato. Harder shake = deeper; the rate stays natural.
+  T(lfo.frequency, 5.2 + sh * 1.4, 0.1);
+  T(lfoAmt.gain, sh * 55, 0.03);
+  // MIDI: tip CC11 (expression), shake CC1 (mod wheel), twist CC2 (64 is level) on channel 1
+  const a = Math.round(p * 127), b = Math.min(127, Math.round((t + 1) * 63.5)), c = Math.round(sh * 127);
+  if (a !== mcc.tip) { mcc.tip = a; send([0xB0, 11, a]); }
+  if (b !== mcc.tw) { mcc.tw = b; send([0xB0, 2, b]); }
+  if (c !== mcc.vib) { mcc.vib = c; send([0xB0, 1, c]); }
 }
+
+/* ===== Shake: the accelerometer, minus gravity, smoothed into a 0..1 vibrato amount ===== */
+const grav = [0, 0, 0]; let shakeE = 0, lastMo = 0;
+addEventListener('devicemotion', e => {
+  const now = performance.now(), dt = clamp((now - (lastMo || now)) / 1000, 0.005, 0.1); lastMo = now;
+  let a = e.acceleration, x, y, z;
+  if (a && a.x != null) { x = a.x; y = a.y; z = a.z; }
+  else {
+    const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+    const k = 1 - Math.exp(-dt / 0.3);
+    grav[0] += (g.x - grav[0]) * k; grav[1] += (g.y - grav[1]) * k; grav[2] += (g.z - grav[2]) * k;
+    x = g.x - grav[0]; y = g.y - grav[1]; z = g.z - grav[2];
+  }
+  const m2 = x * x + y * y + z * z;
+  shakeE += (m2 - shakeE) * (1 - Math.exp(-dt / 0.15));           // ~150 ms average, so one bump isn't a shake
+  shakeSeen = true;
+  G.shakeT = clamp((Math.sqrt(shakeE) - S.shakeMin) / 9, 0, 1);
+});
+let shakeSeen = false;
 
 /* ===== MIDI out (MPE style) ===== */
 let midiAcc = null, mout = null;
@@ -492,6 +536,10 @@ function fromDeg(d, snap) {   // and back, with the pull toward the nearest note
   if (snap) return scale[x < 0.5 ? j : j + 1];
   const k = 1 + 40 * S.pull * S.pull, a = Math.pow(x, k), b = Math.pow(1 - x, k);
   return scale[j] + (a / (a + b)) * (scale[j + 1] - scale[j]);
+}
+function fromDegLin(d) {   // scale position to pitch, straight line between notes (for harmony layers)
+  const j = clamp(Math.floor(d), 0, scale.length - 2), x = clamp(d - j, 0, 1);
+  return scale[j] + x * (scale[j + 1] - scale[j]);
 }
 function place(v, x, y, snap) {
   const W = innerWidth, H = innerHeight;
@@ -575,9 +623,9 @@ presetUI(); freezeUI();
 
 /* ===== Settings sheet ===== */
 const fmt = {
-  low: v => noteName(v), range: v => (v / 12).toFixed(v % 12 ? 1 : 0) + ' oct', tipLo: v => v + '°', tipHi: v => v + '°', twist: v => '±' + v + '°', vol: v => Math.round(v * 100) + '%', pull: v => v < 0.02 ? 'glide' : v > 0.98 ? 'snap' : Math.round(v * 100) + '%',
+  low: v => noteName(v), range: v => (v / 12).toFixed(v % 12 ? 1 : 0) + ' oct', tipLo: v => v + '°', tipHi: v => v + '°', twist: v => '±' + v + '°', vol: v => Math.round(v * 100) + '%', shakeMin: v => v < 1.2 ? 'a little' : v > 3.5 ? 'a lot' : 'some', pull: v => v < 0.02 ? 'glide' : v > 0.98 ? 'snap' : Math.round(v * 100) + '%',
 };
-const SL = {sLow: 'low', sRange: 'range', sTipLo: 'tipLo', sTipHi: 'tipHi', sTwist: 'twist', sVol: 'vol', sPull: 'pull'};
+const SL = {sLow: 'low', sRange: 'range', sTipLo: 'tipLo', sTipHi: 'tipHi', sTwist: 'twist', sVol: 'vol', sPull: 'pull', sShake: 'shakeMin'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
   $('sAxis').value = S.axis; $('sSound').value = S.sound ? '1' : '0';
@@ -641,6 +689,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const k = 1 - Math.exp(-dt / 0.05);
   G.tip += (G.tipT - G.tip) * k; G.twist += (G.twistT - G.twist) * k;
+  G.shake += (G.shakeT - G.shake) * (1 - Math.exp(-dt / (G.shakeT > G.shake ? 0.06 : 0.35)));
   if (ac) {
     applyGlobals();
     const t = ac.currentTime;
@@ -656,17 +705,17 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 function draw(now) {
-  const W = cvT.width, H = cvT.height, w = G.warp, s = G.space;
-  // Trails: fade a little each frame. More space = longer trails. Tip tints the room.
+  const W = cvT.width, H = cvT.height, w = G.shake, s = 0.05 + 0.1 * Math.max(0, G.twist);
+  // Trails: fade a little each frame. More harmony = longer trails. Tip tints the room.
   cT.globalCompositeOperation = 'source-over';
   cT.fillStyle = `hsla(${255 - G.tip * 40},60%,${3 + G.tip * 4}%,${0.2 - s * 0.15})`;
   cT.fillRect(0, 0, W, H);
   cT.globalCompositeOperation = 'lighter';
   for (const v of voices) {
     const a = v.vis / Math.max(0.2, v.P.sus); if (a < 0.01) continue;
-    const h = hueOf(v.tm), wob = 1 + w * 0.35 * Math.sin(now / 1000 * (3 + w * 40) + v.i);
+    const h = hueOf(v.tm), wob = 1 + w * 0.15 * Math.sin(now / 1000 * 2 * Math.PI * 5.5 + v.i);
     const r = (16 + 60 * Math.min(1.4, a) + v.e * 30) * wob * dpr;
-    const x = v.x * dpr + (w > 0.3 ? (Math.random() - 0.5) * w * 10 * dpr : 0), y = v.y * dpr;
+    const x = v.x * dpr + Math.sin(now / 1000 * 2 * Math.PI * 5.5) * w * 8 * dpr, y = v.y * dpr;
     const g = cT.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, `hsla(${h},100%,75%,${Math.min(1, a * 0.55)})`);
     g.addColorStop(0.4, `hsla(${h + 30},95%,55%,${Math.min(1, a * 0.22)})`);
