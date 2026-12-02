@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wheel v1</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#08070e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* WHEEL: a one-thumb instrument. Rest your thumb in the middle (silent), slide out into one of
+   seven rays (C D E F G A B) to play it. Twist right for sharp, left for flat. Tilt up for an octave up, down for an octave down. */
+:root{color-scheme:dark;--bg:#08070e;--panel:#14121f;--line:#2d2943;--ink:#f4efe6;--dim:#958fab;--hot:#ffd23f;--cool:#5de0ff;--warm:#ff5ac8}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,select{-webkit-user-select:auto;user-select:auto}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:500 14px/1.35 Archivo,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,select,input{font:inherit;color:inherit}
+#pad{position:fixed;inset:0;touch-action:none}
+#pad canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{position:fixed;left:0;right:0;top:0;z-index:3;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0;display:flex;gap:6px;align-items:center;pointer-events:none}
+.bar > *{pointer-events:auto}
+h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 2px;pointer-events:none!important}
+h1 small{font:500 12px Archivo,sans-serif;color:var(--dim);margin-left:4px;letter-spacing:0}
+.chip{font-size:13px;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:rgba(8,7,14,.6);color:var(--dim);white-space:nowrap;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+select.chip{appearance:none;-webkit-appearance:none;color:var(--ink)}
+.oct{display:flex;align-items:center;border:1px solid var(--line);border-radius:99px;background:rgba(8,7,14,.6)}
+.oct button{border:0;background:none;width:32px;height:30px;font-weight:900;font-size:17px;cursor:pointer}
+.oct b{min-width:3.4em;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+#hud{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:3;display:grid;grid-template-columns:1fr 1fr;gap:8px;pointer-events:none}
+#hud.manual{pointer-events:auto}
+.m{position:relative;height:34px;border-radius:99px;border:1px solid var(--line);background:rgba(8,7,14,.65);overflow:hidden;touch-action:none;display:grid;grid-template-columns:1fr 1fr 1fr}
+.m span{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--dim);letter-spacing:.03em}
+.m span.on{color:var(--bg)}
+.m .hl{position:absolute;top:2px;bottom:2px;width:calc(33.33% - 2px);border-radius:99px;background:var(--hot);transition:left .08s}
+.m .dot{position:absolute;z-index:2;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
+.m.tl .hl{background:var(--cool)}
+#upd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 54px);z-index:9;padding:10px 16px;border-radius:99px;background:var(--hot);color:var(--bg);border:0;font-weight:900;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+.over{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,7,14,.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.card{width:100%;max-width:420px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:22px;border-radius:20px;background:var(--panel);border:1px solid var(--line)}
+.card h2{font:900 44px/.95 Archivo,sans-serif;letter-spacing:-.03em;margin:0;background:linear-gradient(90deg,var(--cool),var(--warm),var(--hot));-webkit-background-clip:text;background-clip:text;color:transparent}
+.card h3{font:900 22px/1 Archivo,sans-serif;margin:0}
+.card p{margin:0;color:var(--dim)}
+.how{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+.how dt{font-weight:900;color:var(--ink)}
+.how dd{margin:0;color:var(--dim)}
+.go{min-height:58px;border-radius:16px;border:0;background:var(--hot);color:var(--bg);font:900 22px Archivo,sans-serif;cursor:pointer}
+.btn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:transparent;cursor:pointer;padding:0 14px}
+.set{display:grid;grid-template-columns:6.8em minmax(0,1fr) 4em;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+.set b{font-weight:500;color:var(--ink);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.set select,.set input[type=number]{grid-column:2 / 4;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px}
+input[type=range]{width:100%;accent-color:var(--hot)}
+.dbg{font:12px ui-monospace,monospace;color:var(--dim);word-break:break-word}
+</style>
+
+<div id="pad"><canvas id="cv"></canvas></div>
+
+<div class="bar">
+  <h1>WHEEL<small id="ver"></small></h1>
+  <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal"></b><button id="oUp" aria-label="Octave up">+</button></div>
+  <select class="chip" id="cSound" aria-label="Sound"><option value="synth">Synth</option><option value="trumpet">Trumpet</option><option value="off">Sound off</option></select>
+  <button class="chip" id="cLevel" title="Take how you hold the phone now as level">Level</button>
+  <button class="chip" id="cSet" aria-label="Settings">⚙</button>
+</div>
+
+<div id="hud">
+  <div class="m tw" id="mTw"><i class="hl" id="hTw"></i><i class="dot" id="dTw"></i><span>♭ flat</span><span>♮</span><span>sharp ♯</span></div>
+  <div class="m tl" id="mTl"><i class="hl" id="hTl"></i><i class="dot" id="dTl"></i><span>8va ▼</span><span>·</span><span>▲ 8va</span></div>
+</div>
+
+<button id="upd" hidden>New version ready · tap to reload</button>
+
+<div class="over" id="start">
+  <div class="card">
+    <h2>WHEEL</h2>
+    <p>One big wheel for one thumb. Seven rays, seven notes.</p>
+    <dl class="how">
+      <dt>Rest</dt><dd>Thumb in the middle circle. Silent.</dd>
+      <dt>Slide out</dt><dd>Into a ray to play that note: C D E F G A B.</dd>
+      <dt>Slide around</dt><dd>From ray to ray to change notes smoothly.</dd>
+      <dt>Back in</dt><dd>Slide back to the middle, or lift, to stop.</dd>
+      <dt>Twist</dt><dd>Right for sharp, left for flat.</dd>
+      <dt>Tilt</dt><dd>Up for an octave up, down for an octave down.</dd>
+    </dl>
+    <p>Hold the phone the way that feels comfortable when you tap Start. That becomes "level". The Level button resets it any time.</p>
+    <p id="sMsg"></p>
+    <button class="go" id="bGo">Start</button>
+  </div>
+</div>
+
+<div class="over" id="sheet" hidden>
+  <div class="card">
+    <h3>Settings</h3>
+    <label class="set">Twist needs<input type="range" id="sTwist" min="3" max="30" step="1"><b id="vTwist"></b></label>
+    <label class="set">Tilt needs<input type="range" id="sTilt" min="5" max="40" step="1"><b id="vTilt"></b></label>
+    <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.32" step="0.01"><b id="vRest"></b></label>
+    <label class="set">Wheel height<input type="range" id="sCy" min="0.3" max="0.8" step="0.01"><b id="vCy"></b></label>
+    <label class="set">Volume<input type="range" id="sVol" min="0" max="1" step="0.01"><b id="vVol"></b></label>
+    <label class="set">MIDI out<select id="sMidi"><option value="">None</option></select></label>
+    <label class="set">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
+    <p style="font-size:12.5px">MIDI sends plain notes on one channel, sliding legato from ray to ray, with a General MIDI program change for the sound (Trumpet 57, Synth = Lead 2, 82).</p>
+    <button class="btn" id="bZero">Take how I hold it now as level</button>
+    <p class="dbg" id="sDbg"></p>
+    <button class="go" id="bDone">Done</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+{
+const VERSION = 1;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const D = Math.PI / 180;
+const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+$('ver').textContent = 'v' + VERSION;
+
+/* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
+let newV = 0, started = false, thumb = null;
+async function checkUpdate() {
+  if (location.protocol !== 'https:') return;
+  try {
+    const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
+    if (!(j.v > VERSION) || thumb) return;
+    newV = j.v;
+    // Before Start is tapped, jump straight into the new version. Once per version, so a stale cache can't loop.
+    let tried = 0; try { tried = +sessionStorage.getItem('upTryWheel') || 0; } catch (e) {}
+    if (!started && tried < j.v) { try { sessionStorage.setItem('upTryWheel', j.v); } catch (e) {} location.replace(location.pathname + '?v=' + j.v); return; }
+    $('upd').hidden = false;   // mid-session: never interrupt, just offer the banner
+  } catch (e) {}
+}
+$('upd').addEventListener('click', () => location.replace(location.pathname + '?v=' + newV));
+checkUpdate(); setInterval(checkUpdate, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+
+/* ===== Settings (the tweak points) ===== */
+// twist: degrees of twist for sharp/flat. tilt: degrees up (or down) from your level for an octave.
+// rest: middle circle radius as a share of the screen's short side. cy: wheel centre, share of screen height.
+const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
+const S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('wheel1') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('wheel1', JSON.stringify(S)); } catch (e) {} };
+const TWIST_HYST = 3, TILT_HYST = 4, RAY_HYST = 5;   // degrees of stickiness so zones don't flicker at the edges
+
+/* ===== The rays: C at the top, then clockwise ===== */
+const RAYS = [['C', 0], ['D', 2], ['E', 4], ['F', 5], ['G', 7], ['A', 9], ['B', 11]];
+const SPAN = 360 / RAYS.length;
+const HUES = [355, 28, 50, 140, 190, 235, 290];
+const ACC = {'-1': '♭', '0': '', '1': '♯'};
+
+/* ===== Motion: tilt (how far the top edge points up) and twist (roll around the long axis) ===== */
+const O = {elev: 30, roll: 0, got: false};
+function angles(a, b, g) {
+  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
+  const Y = [-cB * sA, cA * cB, sB];
+  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
+  return fromAxes(Y, Z);
+}
+function fromQuat(q) {
+  const [x, y, z, w] = q;
+  const Y = [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)];
+  const Z = [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)];
+  return fromAxes(Y, Z);
+}
+function fromAxes(Y, Z) {
+  const sB = Y[2];
+  const elev = Math.asin(clamp(Y[2], -1, 1)) / D;
+  const u = [-sB * Y[0], -sB * Y[1], 1 - sB * Y[2]];
+  const r = [Y[1] * u[2] - Y[2] * u[1], Y[2] * u[0] - Y[0] * u[2], Y[0] * u[1] - Y[1] * u[0]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const roll = Math.atan2(dot(Z, r), dot(Z, u)) / D;
+  return {elev, roll};
+}
+const wrap = d => ((d + 540) % 360) - 180;
+let src = null, rateN = 0, rate = 0, apiErr = '';
+setInterval(() => { rate = rateN; rateN = 0; }, 1000);
+
+// Zone with stickiness: once you're in a zone, you have to come back past its edge by `h` to leave it
+function zone(v, cur, lo, hi, h) {
+  const hiE = hi - (cur > 0 ? h : 0), loE = lo + (cur < 0 ? h : 0);
+  return v > hiE ? 1 : v < loE ? -1 : 0;
+}
+const M = {acc: 0, oct: 0, tw: 0, tl: 0};   // live accidental (-1/0/1) and octave shift (-1/0/1), plus raw angles for the meters
+function feed(a) {
+  rateN++; Object.assign(O, a);
+  if (!O.got) { O.got = true; hudMode(); }
+  M.tw = wrap(O.roll - S.rollZero);
+  M.tl = O.elev - S.tiltZero;
+  // Octave down is measured from your level too, but never asks you to point below about level with the floor
+  const dn = clamp(S.tiltZero - 2, 6, S.tilt);
+  const acc = zone(M.tw, M.acc, -S.twist, S.twist, TWIST_HYST);
+  const oct = zone(M.tl, M.oct, -dn, S.tilt, TILT_HYST);
+  if (acc !== M.acc || oct !== M.oct) { M.acc = acc; M.oct = oct; update(); }
+}
+let sensorApi = null;
+function startSensorApi() {
+  if (!('RelativeOrientationSensor' in window) || sensorApi) return;
+  try {
+    const sn = new RelativeOrientationSensor({frequency: 60, referenceFrame: 'device'});
+    sn.addEventListener('reading', () => { if (!sn.quaternion) return; src = 'sensor'; feed(fromQuat(sn.quaternion)); });
+    sn.addEventListener('error', e => { apiErr = e.error ? e.error.name : 'error'; if (src === 'sensor') src = null; });
+    sn.start(); sensorApi = sn;
+  } catch (e) { apiErr = e.name || 'error'; }
+}
+function onOrient(e) {
+  if (src === 'sensor') return;
+  if (e.type === 'deviceorientationabsolute' && src === 'deviceorientation') return;
+  if (e.beta == null) return;
+  if (!src || (src === 'deviceorientationabsolute' && e.type === 'deviceorientation')) src = e.type;
+  if (src !== e.type) return;
+  feed(angles(e.alpha || 0, e.beta, e.gamma || 0));
+}
+addEventListener('deviceorientation', onOrient);
+addEventListener('deviceorientationabsolute', onOrient);
+const needsPerm = !!(window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission);
+const askMotion = () => needsPerm ? DeviceOrientationEvent.requestPermission().catch(() => {}) : Promise.resolve();
+function setLevel() { if (!O.got) return; S.rollZero = O.roll; S.tiltZero = clamp(O.elev, -10, 75); save(); M.acc = 0; M.oct = 0; feed({}); }
+
+/* ===== Meters at the bottom. With no motion sensors they become tap switches. ===== */
+let manual = false;
+function hudMode() { manual = started && !O.got; $('hud').classList.toggle('manual', manual); }
+function hudTap(el, fn) {
+  el.addEventListener('pointerdown', e => {
+    if (!manual) return; e.preventDefault();
+    const b = el.getBoundingClientRect(); fn(Math.floor(clamp((e.clientX - b.left) / b.width, 0, 0.999) * 3) - 1); update();
+  });
+}
+hudTap($('mTw'), z => { M.acc = z; });
+hudTap($('mTl'), z => { M.oct = z; });
+function hudDraw() {
+  const put = (hl, dot, el, z, v, reach) => {
+    hl.style.left = `calc(${(z + 1) * 33.33}% + 1px)`;
+    [...el.querySelectorAll('span')].forEach((s, i) => s.classList.toggle('on', i === z + 1));
+    dot.hidden = manual || !O.got;
+    dot.style.left = clamp(50 + (v / reach) * (100 / 6), 3, 97) + '%';   // the zone edges sit at the thirds
+  };
+  put($('hTw'), $('dTw'), $('mTw'), M.acc, M.tw, S.twist);
+  put($('hTl'), $('dTl'), $('mTl'), M.oct, M.tl, S.tilt);
+}
+
+/* ===== Sound: one voice built at Start and never stopped, so a note is just a gain change ===== */
+let ac = null, P = null, outG = null, sounding = false;
+function buildEngine() {
+  ac = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
+  const o = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain();
+  const lfo = ac.createOscillator(), lg = ac.createGain();
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+  outG = ac.createGain(); outG.gain.value = S.vol;
+  o.type = 'sawtooth'; o2.type = 'triangle';
+  f.type = 'lowpass'; f.Q.value = 3; g.gain.value = 0;
+  lfo.frequency.value = 5.4; lg.gain.value = 0; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
+  o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(comp); comp.connect(outG); outG.connect(ac.destination);
+  [o, o2, lfo].forEach(x => x.start());
+  P = {o, o2, g2, f, g, lg};
+}
+function voiceType(t) {
+  const tr = S.sound === 'trumpet';
+  P.o.type = 'sawtooth'; P.o2.type = tr ? 'square' : 'triangle';
+  P.g2.gain.setValueAtTime(tr ? 0.18 : 0.9, t); P.f.Q.setValueAtTime(tr ? 1.2 : 3, t);
+  P.o2.detune.setValueAtTime(tr ? 0 : -1200, t);
+}
+function synthOn(n) {
+  if (!ac || S.sound === 'off') return;
+  const t = ac.currentTime, v = P, tr = S.sound === 'trumpet', f = hz(n);
+  const glide = sounding;   // sliding from ray to ray: keep the note going and glide
+  [v.o.frequency, v.o2.frequency].forEach(x => { x.cancelScheduledValues(t); if (glide) x.setTargetAtTime(f, t, 0.012); else x.setValueAtTime(f, t); });
+  v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t);
+  v.f.frequency.cancelScheduledValues(t); v.f.frequency.setValueAtTime(v.f.frequency.value, t);
+  v.o.detune.cancelScheduledValues(t);
+  v.lg.gain.cancelScheduledValues(t); v.lg.gain.setValueAtTime(0, t); v.lg.gain.setTargetAtTime(tr ? 9 : 6, t + 0.35, 0.3);   // a little vibrato blooms on long notes
+  if (!glide) voiceType(t);
+  const bright = tr ? 2200 : 2600, peak = tr ? 0.22 : 0.24;
+  if (tr) {
+    // Trumpet: a lip scoop up to pitch and a brassy filter swell. A slur gets a smaller scoop.
+    v.o.detune.setValueAtTime(glide ? -20 : -45, t); v.o.detune.setTargetAtTime(0, t, 0.018);
+    v.f.frequency.setTargetAtTime(glide ? bright * 1.25 : 400, t, 0.004); v.f.frequency.setTargetAtTime(bright, t + 0.04, 0.12);
+  } else {
+    v.o.detune.setValueAtTime(0, t);
+    v.f.frequency.setTargetAtTime(bright * 1.4, t, 0.004); v.f.frequency.setTargetAtTime(bright, t + 0.01, 0.2);
+  }
+  if (glide) { v.g.gain.setTargetAtTime(peak * 0.7, t, 0.006); v.g.gain.setTargetAtTime(peak * 0.85, t + 0.02, 0.02); }   // a small dip so each new note speaks
+  else { v.g.gain.linearRampToValueAtTime(peak, t + (tr ? 0.02 : 0.004)); v.g.gain.setTargetAtTime(peak * 0.85, t + 0.03, 0.2); }
+  sounding = true;
+}
+function synthOff() {
+  if (!ac || !sounding) return; sounding = false;
+  const t = ac.currentTime, g = P.g.gain;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.05);
+}
+
+/* ===== MIDI out ===== */
+let midiAcc = null, mout = null;
+const ch = () => clamp(S.ch | 0, 1, 16) - 1;
+const GM = {trumpet: 56, synth: 81};
+function send(b) { if (mout) try { mout.send(b); } catch (e) {} }
+function sendProgram() { if (GM[S.sound] != null) send([0xC0 | ch(), GM[S.sound]]); }
+function listMidi() {
+  const sel = $('sMidi'), outs = midiAcc ? [...midiAcc.outputs.values()] : [];
+  sel.innerHTML = '<option value="">None</option>' + outs.map(o => `<option value="${o.id}">${o.name.replace(/</g, '')}</option>`).join('');
+  let pick = S.midiOut === 'auto' ? outs.find(o => !/through/i.test(o.name)) || null : outs.find(o => o.id === S.midiOut) || null;
+  if (pick !== mout) { if (midiNote != null) midiOff(); mout = pick; if (mout) sendProgram(); }
+  sel.value = mout ? mout.id : '';
+}
+let midiNote = null;
+function midiOn(n) {
+  const old = midiNote;
+  send([0x90 | ch(), n, 100]); midiNote = n;              // new note first, then release the old one: legato
+  if (old != null && old !== n) send([0x80 | ch(), old, 0]);
+}
+function midiOff() { if (midiNote != null) { send([0x80 | ch(), midiNote, 0]); midiNote = null; } }
+
+/* ===== Playing ===== */
+let ray = -1, note = null;   // ray under the thumb (-1 = resting) and the MIDI note sounding
+const noteOf = i => 12 * (S.oct + 1 + M.oct) + RAYS[i][1] + M.acc;
+const nameOf = i => RAYS[i][0] + ACC[M.acc];
+// Something changed (ray, twist or tilt): make the sound match
+function update() {
+  const n = ray >= 0 ? clamp(noteOf(ray), 0, 127) : null;
+  if (n === note) return;
+  note = n;
+  if (n == null) { synthOff(); midiOff(); }
+  else { synthOn(n); midiOn(n); }
+}
+const geo = {cx: 0, cy: 0, r0: 0, short: 0};
+function layout() {
+  geo.short = Math.min(innerWidth, innerHeight);
+  geo.cx = innerWidth / 2; geo.cy = innerHeight * S.cy; geo.r0 = S.rest * geo.short;
+}
+// Which ray is this point in? Sticky at the edges and at the rest circle.
+function rayAt(x, y) {
+  const dx = x - geo.cx, dy = y - geo.cy, r = Math.hypot(dx, dy);
+  if (r < geo.r0 * (ray >= 0 ? 0.85 : 1)) return -1;
+  const a = ((Math.atan2(dy, dx) / D) + 90 + 360) % 360;      // 0 at the top, clockwise
+  if (ray >= 0) { const off = Math.abs(wrap(a - ray * SPAN)); if (off < SPAN / 2 + RAY_HYST) return ray; }
+  return Math.floor((a + SPAN / 2) / SPAN) % RAYS.length;
+}
+const pad = $('pad');
+pad.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (!started || thumb) return;                            // one thumb plays; extra fingers are ignored
+  if (ac.state !== 'running') ac.resume();
+  if (e.pointerType !== 'touch') try { pad.setPointerCapture(e.pointerId); } catch (x) {}
+  thumb = {id: e.pointerId, x: e.clientX, y: e.clientY};
+  ray = rayAt(e.clientX, e.clientY);                        // landing right in a ray plays at once
+  update();
+  $('upd').hidden = true;
+});
+pad.addEventListener('pointermove', e => {
+  if (!thumb || e.pointerId !== thumb.id) return;
+  thumb.x = e.clientX; thumb.y = e.clientY;
+  const r = rayAt(e.clientX, e.clientY);
+  if (r !== ray) { ray = r; update(); }
+});
+const lift = e => { if (!thumb || e.pointerId !== thumb.id) return; thumb = null; ray = -1; update(); };
+pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
+// Keep Chrome's long-press, selection, magnifier and menus off the instrument
+['touchstart', 'touchmove', 'touchend'].forEach(t => pad.addEventListener(t, e => e.preventDefault(), {passive: false}));
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('selectstart', e => { if (!e.target.closest || !e.target.closest('input,select')) e.preventDefault(); });
+document.addEventListener('dblclick', e => e.preventDefault());
+
+/* ===== Top bar ===== */
+const octUI = () => { $('oVal').textContent = 'oct ' + S.oct; };
+$('oDn').addEventListener('click', () => { S.oct = clamp(S.oct - 1, 1, 7); save(); octUI(); update(); });
+$('oUp').addEventListener('click', () => { S.oct = clamp(S.oct + 1, 1, 7); save(); octUI(); update(); });
+$('cSound').value = S.sound;
+$('cSound').addEventListener('change', e => { S.sound = e.target.value; save(); sendProgram(); if (S.sound === 'off') synthOff(); });
+$('cLevel').addEventListener('click', setLevel);
+octUI();
+
+/* ===== Settings sheet ===== */
+const fmt = {twist: v => v + '°', tilt: v => v + '°', rest: v => Math.round(v * 100) + '%', cy: v => Math.round(v * 100) + '%', vol: v => Math.round(v * 100) + '%'};
+const SL = {sTwist: 'twist', sTilt: 'tilt', sRest: 'rest', sCy: 'cy', sVol: 'vol'};
+function setUI() {
+  for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
+  $('sCh').value = S.ch;
+}
+for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
+  S[k] = +e.target.value;
+  if (k === 'vol' && outG) outG.gain.setTargetAtTime(S.vol, ac.currentTime, 0.02);
+  if (k === 'rest' || k === 'cy') layout();
+  save(); setUI();
+});
+$('sCh').addEventListener('change', e => { midiOff(); S.ch = clamp(+e.target.value || 1, 1, 16); save(); setUI(); sendProgram(); });
+$('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
+$('bZero').addEventListener('click', setLevel);
+$('cSet').addEventListener('click', () => { setUI(); $('sheet').hidden = false; });
+$('bDone').addEventListener('click', () => { $('sheet').hidden = true; });
+setInterval(() => {
+  if ($('sheet').hidden) return;
+  const name = src === 'sensor' ? 'gyro sensor' : src ? 'orientation events' : 'none (the bars at the bottom are switches)';
+  $('sDbg').textContent = `motion: ${name} · ${rate}/s` + (apiErr ? ` · sensor API: ${apiErr}` : '')
+    + (O.got ? ` · up ${Math.round(O.elev)}° (level ${Math.round(S.tiltZero)}°) · twist ${Math.round(M.tw)}°` : '')
+    + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
+}, 250);
+
+/* ===== Start ===== */
+const keepAwake = () => { try { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && started) { keepAwake(); if (ac && ac.state !== 'running') ac.resume(); } });
+$('bGo').addEventListener('click', async () => {
+  const perms = askMotion();                         // iPhone needs this first, straight from the tap
+  try { buildEngine(); ac.resume(); } catch (e) { $('sMsg').textContent = 'Audio could not start: ' + e.message; return; }
+  startSensorApi();
+  try { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen({navigationUI: 'hide'}).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('portrait').catch(() => {}), () => {}); } catch (e) {}
+  keepAwake();
+  await perms;
+  $('start').hidden = true; started = true;
+  setTimeout(() => { setLevel(); hudMode(); }, 400);   // however you hold it now is level
+  setTimeout(hudMode, 1500);
+  try { if (navigator.requestMIDIAccess) { midiAcc = await navigator.requestMIDIAccess(); midiAcc.onstatechange = listMidi; listMidi(); } } catch (e) {}
+});
+
+/* ===== Picture: the wheel ===== */
+const cv = $('cv'), c = cv.getContext('2d');
+let dpr = 1;
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  layout();
+}
+addEventListener('resize', resize); resize();
+const glow = new Array(RAYS.length).fill(0);
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  for (let i = 0; i < RAYS.length; i++) glow[i] += ((i === ray ? 1 : 0) - glow[i]) * (1 - Math.exp(-dt / (i === ray ? 0.03 : 0.25)));
+  draw();
+  hudDraw();
+  requestAnimationFrame(frame);
+}
+function draw() {
+  const W = innerWidth, H = innerHeight, {cx, cy, r0, short} = geo, far = Math.hypot(W, H);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#08070e'; c.fillRect(0, 0, W, H);
+  // Rays fill the whole screen: any distance out counts, only the direction matters
+  for (let i = 0; i < RAYS.length; i++) {
+    const a0 = (i * SPAN - SPAN / 2 - 90) * D, a1 = (i * SPAN + SPAN / 2 - 90) * D, h = HUES[i], g = glow[i];
+    const grad = c.createRadialGradient(cx, cy, r0, cx, cy, far * 0.6);
+    grad.addColorStop(0, `hsla(${h},80%,${22 + g * 38}%,${0.55 + g * 0.4})`);
+    grad.addColorStop(1, `hsla(${h},70%,${10 + g * 18}%,${0.35 + g * 0.3})`);
+    c.fillStyle = grad;
+    c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, far, a0, a1); c.closePath(); c.fill();
+  }
+  // Dividers
+  c.strokeStyle = 'rgba(8,7,14,.9)'; c.lineWidth = 3;
+  for (let i = 0; i < RAYS.length; i++) {
+    const a = (i * SPAN - SPAN / 2 - 90) * D;
+    c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * far, cy + Math.sin(a) * far); c.stroke();
+  }
+  // Note names, big, about two thirds of the way out
+  const lr = Math.max(r0 + 50, short * 0.36);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let i = 0; i < RAYS.length; i++) {
+    const a = (i * SPAN - 90) * D, x = cx + Math.cos(a) * lr, y = cy + Math.sin(a) * lr, g = glow[i];
+    const sz = Math.round(short * 0.11 * (1 + g * 0.18));
+    c.fillStyle = g > 0.5 ? '#08070e' : '#f4efe6';
+    c.font = `900 ${sz}px Archivo, sans-serif`;
+    c.fillText(nameOf(i), x, y);
+    c.font = `700 ${Math.round(sz * 0.32)}px Archivo, sans-serif`;
+    c.globalAlpha = 0.7; c.fillText(String(S.oct + M.oct), x, y + sz * 0.62); c.globalAlpha = 1;
+  }
+  // Rest circle in the middle
+  c.fillStyle = '#100e1a'; c.beginPath(); c.arc(cx, cy, r0, 0, 7); c.fill();
+  c.strokeStyle = ray < 0 ? 'rgba(244,239,230,.55)' : 'rgba(244,239,230,.2)'; c.lineWidth = 2;
+  c.setLineDash(ray < 0 ? [] : [5, 6]); c.beginPath(); c.arc(cx, cy, r0, 0, 7); c.stroke(); c.setLineDash([]);
+  c.fillStyle = '#f4efe6';
+  if (ray >= 0) {
+    c.font = `900 ${Math.round(r0 * 0.62)}px Archivo, sans-serif`;
+    c.fillText(nameOf(ray) + (S.oct + M.oct), cx, cy);
+  } else {
+    c.font = `900 ${Math.round(r0 * 0.5)}px Archivo, sans-serif`;
+    c.globalAlpha = 0.85; c.fillText(M.acc ? ACC[M.acc] : '♮', cx, cy - r0 * 0.12);
+    c.font = `700 ${Math.round(r0 * 0.2)}px Archivo, sans-serif`;
+    c.fillStyle = '#958fab'; c.fillText(M.oct > 0 ? '8va ▲' : M.oct < 0 ? '8va ▼' : 'rest', cx, cy + r0 * 0.42); c.globalAlpha = 1;
+  }
+  // Where the thumb is
+  if (thumb) {
+    c.strokeStyle = 'rgba(244,239,230,.9)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(thumb.x, thumb.y, 30, 0, 7); c.stroke();
+  }
+}
+requestAnimationFrame(frame);
+
+// Testing hook: lets an automated check read the state
+window.__wheel = {S, M, O, feed, rayAt, geo, note: () => note, ray: () => ray, ac: () => ac};
+}
+</script>
