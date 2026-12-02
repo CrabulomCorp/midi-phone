@@ -80,13 +80,13 @@ footer button{padding:0 11px}
 .sens.bad{border-color:var(--sharp);color:var(--ink);background:color-mix(in srgb,var(--sharp) 14%,var(--bg))}
 .sens.ok{border-color:var(--line)}
 .sens span{flex:1 1 12em}
-.sens code{font:500 13px ui-monospace,monospace;white-space:nowrap;color:var(--ink)}
+.sens code{font:500 13px ui-monospace,monospace;overflow-wrap:anywhere;color:var(--ink)}
 .sens button{min-height:36px;padding:0 12px;background:var(--hot);color:var(--bg);border-color:var(--hot);font-weight:700}
 </style>
 
 <div class="app">
   <header>
-    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v11</small></h1>
+    <h1>MIDI Phone <small style="font:500 12px Archivo,sans-serif;color:var(--dim)">v12</small></h1>
     <span class="chip" id="cSens">Sensors</span>
     <span class="chip" id="cMidi">MIDI</span>
     <span class="chip" id="cSynth">Synth</span>
@@ -118,8 +118,8 @@ footer button{padding:0 11px}
 <div class="sheet" id="start">
   <div class="card">
     <h2>Point, then press</h2>
-    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Up and down</b> picks the row, <b>pointing left and right</b>, like a flashlight, picks the column. Switch to <b>Twist</b> at the bottom to pick columns by rolling the phone instead; then sideways thumb slides give vibrato.</p>
-    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend. <b>Twist</b> the phone while holding for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
+    <p>Aim the top of the phone at an invisible 3×3 grid in front of you. <b>Tilt up and down</b> to pick the row and <b>twist left and right</b> to pick the column. Snake down the left column, up the middle and down the right for C D E F G A B C D. Prefer pointing like a flashlight? Switch to <b>Point</b> at the bottom.</p>
+    <p><b>Hold the pad</b> to sound the note. Land near the top for sharp, the middle for natural, the bottom for flat. <b>Slide</b> up or down to bend, and sideways for vibrato. Tap harder for louder. A <b>second finger</b> high on the pad plays an octave up, low plays an octave down.</p>
     <p class="note-s">No motion sensors here? Drag on the grid to aim instead.</p>
     <button class="go" id="bGo">Start playing</button>
   </div>
@@ -147,7 +147,7 @@ footer button{padding:0 11px}
 <script>
 {
 /* ===== Updates: compare with version.json on the server, which skips the browser cache ===== */
-const VERSION = 11;
+const VERSION = 12;
 let newV = 0;
 async function checkUpdate() {
   if (location.protocol !== 'https:' || play) return;
@@ -161,22 +161,23 @@ setTimeout(checkUpdate, 1500); setInterval(checkUpdate, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ===== Mapping: edit these to try other layouts ===== */
-// Grid rows top to bottom, columns left to right. null = empty cell (falls back to the note above it).
+// Grid rows top to bottom, columns left to right. Each cell is a note name with octave; null = rest.
+// Snake path: down column 1, up column 2, down column 3 = C D E F G A B C D.
 const LAYOUT = [
-  ['A', 'E', 'F'],
-  ['B', 'D', 'G'],
-  ['C', null, null],
+  ['C4', 'A4', 'B4'],
+  ['D4', 'G4', 'C5'],
+  ['E4', 'F4', 'D5'],
 ];
-// MIDI note for each letter. A and B sit below C so sweeping column by column climbs A3 B3 C4 D4 E4 F4 G4.
-const NOTE_NUM = {A: 57, B: 59, C: 60, D: 62, E: 64, F: 65, G: 67};
+const PC = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
+const NOTE_NUM = new Proxy({}, {get: (_, n) => PC[n[0]] + 12 * (+n.slice(1) + 1)});   // 'C4' -> 60
 // Pad bands top to bottom: [semitone offset, relative height]. Sharp, natural, flat.
 const BANDS = [[1, 1], [0, 1.4], [-1, 1]];
 const DEFAULTS = {rowDeg: 14, colDeg: 18, hyst: 2.5, bendRange: 2, pxPerSemi: 70, velSens: 14, velDelay: 25,
-  rollMode: 'vibrato', colAxis: 'yaw', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
+  rollMode: 'vibrato', colAxis: 'roll', smooth: 0.5, ch: 1, synth: 1, wave: 'sawtooth', octave: 0, out: ''};
 
 let S = {...DEFAULTS};
-try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone3') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('midiphone3', JSON.stringify(S)); } catch (e) {} };
+try { Object.assign(S, JSON.parse(localStorage.getItem('midiphone4') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('midiphone4', JSON.stringify(S)); } catch (e) {} };
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -184,7 +185,7 @@ const D = Math.PI / 180;
 
 /* ===== Grid ===== */
 const grid = $('grid');
-grid.innerHTML = LAYOUT.flat().map((n, i) => `<div class="cell${n ? '' : ' empty'}" data-i="${i}">${n || ''}</div>`).join('') + '<div class="aim" id="aim"></div>';
+grid.innerHTML = LAYOUT.flat().map((n, i) => `<div class="cell${n ? '' : ' empty'}" data-i="${i}">${n ? n[0] + '<sub style="font-size:.4em;font-weight:500;margin-left:1px">' + n.slice(1) + '</sub>' : ''}</div>`).join('') + '<div class="aim" id="aim"></div>';
 const cells = [...grid.querySelectorAll('.cell')];
 const pad = $('pad');
 pad.style.setProperty('--accrows', BANDS.map(b => `minmax(0,${b[1]}fr)`).join(' '));
@@ -360,7 +361,7 @@ function synthOff(tc = 0.06) {
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 
 /* ===== Playing ===== */
-let play = null, two = null, octShift = 0, cur = null, letter = 'E', accid = 0, bendSemi = 0, mod = 0, vel = 0;
+let play = null, two = null, octShift = 0, cur = null, letter = 'G4', accid = 0, bendSemi = 0, mod = 0, vel = 0;
 function noteNum() { return NOTE_NUM[letter] + accid + 12 * (S.octave + octShift); }
 function attack(y, pressure) {
   accid = bandAt(y);
@@ -542,8 +543,8 @@ function frame() {
   cells.forEach((c, i) => { c.classList.toggle('lit', i === hot); c.classList.toggle('playing', i === hot && cur != null); });
   bands.forEach(b => b.classList.toggle('act', cur != null && +b.dataset.a === accid));
   const nEl = $('note');
-  if (cur != null) { nEl.textContent = letter + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * (S.octave + octShift)) / 12) - 1); nEl.classList.remove('idle'); }
-  else { nEl.textContent = target ? target + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1) : 'Rest'; nEl.classList.add('idle'); }
+  if (cur != null) { nEl.textContent = letter[0] + NAMES[accid] + (Math.floor((NOTE_NUM[letter] + 12 * (S.octave + octShift)) / 12) - 1); nEl.classList.remove('idle'); }
+  else { nEl.textContent = target ? target[0] + (Math.floor((NOTE_NUM[target] + 12 * S.octave) / 12) - 1) : 'Rest'; nEl.classList.add('idle'); }
   $('mVel').style.width = (cur != null ? vel / 127 * 100 : 0) + '%'; $('tVel').textContent = cur != null ? vel : '–';
   const bw = bendSemi / S.bendRange * 50; const mb = $('mBend');
   mb.style.left = (bw < 0 ? 50 + bw : 50) + '%'; mb.style.width = Math.abs(bw) + '%'; $('tBend').textContent = (bendSemi > 0 ? '+' : '') + bendSemi.toFixed(1);
@@ -551,7 +552,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 function modeUI() { $('mPoint').classList.toggle('on', S.colAxis === 'yaw'); $('mTwist').classList.toggle('on', S.colAxis !== 'yaw');
-  $('lRoll').firstChild.textContent = S.colAxis === 'yaw' ? (S.rollMode === 'filter' ? 'Filter' : 'Vibrato') : (S.rollMode === 'filter' ? 'Filter (slide)' : 'Vibrato (slide)'); }
+  $('lRoll').firstChild.textContent = S.colAxis === 'yaw' ? (S.rollMode === 'filter' ? 'Filter' : 'Vibrato') : (S.rollMode === 'filter' ? 'Filter' : 'Vibrato'); }
 function setMode(m) { S.colAxis = m; save(); recenter(); modeUI(); }
 $('mPoint').addEventListener('click', () => setMode('yaw'));
 $('mTwist').addEventListener('click', () => setMode('roll'));
