@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheel 2 v3</title>
+<title>Wheel 2 v4</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,6 +36,7 @@ select.chip{appearance:none;-webkit-appearance:none;color:var(--ink)}
 .m .hl{position:absolute;top:2px;bottom:2px;width:calc(33.33% - 2px);border-radius:99px;background:var(--hot);transition:left .08s}
 .m .dot{position:absolute;z-index:2;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
 .m.tl .hl{background:var(--cool)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 92px);z-index:4;padding:6px 12px;border-radius:99px;background:rgba(8,7,14,.8);border:1px solid var(--line);color:var(--dim);font-size:12.5px;pointer-events:none}
 #upd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 54px);z-index:9;padding:10px 16px;border-radius:99px;background:var(--hot);color:var(--bg);border:0;font-weight:900;box-shadow:0 4px 16px rgba(0,0,0,.5)}
 .over{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,7,14,.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .card{width:100%;max-width:420px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:22px;border-radius:20px;background:var(--panel);border:1px solid var(--line)}
@@ -59,7 +60,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <div class="bar">
   <h1>WHEEL²<small id="ver"></small></h1>
   <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal"></b><button id="oUp" aria-label="Octave up">+</button></div>
-  <select class="chip" id="cSound" aria-label="Sound"><option value="synth">Synth</option><option value="trumpet">Trumpet</option><option value="off">Sound off</option></select>
+  <select class="chip" id="cSound" aria-label="Sound"><option value="s_trumpet">Trumpet</option><option value="s_flute">Flute</option><option value="s_violin">Violin</option><option value="s_sax">Sax</option><option value="synth">Synth</option><option value="trumpet">Synth brass</option><option value="off">Sound off</option></select>
   <button class="chip" id="cLevel" title="Take how you hold the phone now as level">Level</button>
   <button class="chip" id="cSet" aria-label="Settings">⚙</button>
 </div>
@@ -70,6 +71,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   <div class="m tl" id="mTl"><i class="hl" id="hTl"></i><i class="dot" id="dTl"></i><span>8va ▼</span><span>·</span><span>▲ 8va</span></div>
 </div>
 
+<div id="toast" hidden></div>
 <button id="upd" hidden>New version ready · tap to reload</button>
 
 <div class="over" id="start">
@@ -113,7 +115,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 3;
+const VERSION = 4;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -142,9 +144,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // twist: degrees of twist for sharp/flat. tilt: degrees up (or down) from your level for an octave.
 // follow: 1 = the wheel's middle jumps to wherever the thumb presses, so you play by swipe angle alone.
 // rest: middle circle radius as a share of the screen's short side. cy: wheel centre, share of screen height.
-const DEF = {oct: 4, sound: 'synth', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, useReach: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
+const DEF = {oct: 4, sound: 's_trumpet', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, useReach: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheel2') || '{}')); } catch (e) {}
+if (!S.realV) { S.realV = 1; S.sound = DEF.sound; }   // once: start on the new recorded trumpet
 const save = () => { try { localStorage.setItem('wheel2', JSON.stringify(S)); } catch (e) {} };
 const REACH_IN = 2.4, REACH_FULL = 3.6;   // long swipe zone, in rest-circle radii from the middle
 const TWIST_HYST = 3, TILT_HYST = 4, RAY_HYST = 5;   // degrees of stickiness so zones don't flicker at the edges
@@ -251,7 +254,7 @@ function hudDraw() {
 }
 
 /* ===== Sound: one voice built at Start and never stopped, so a note is just a gain change ===== */
-let ac = null, P = null, outG = null, sounding = false;
+let ac = null, P = null, outG = null, bus = null, sounding = false;
 function buildEngine() {
   ac = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
   const o = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain();
@@ -262,7 +265,15 @@ function buildEngine() {
   o.type = 'sawtooth'; o2.type = 'triangle';
   f.type = 'lowpass'; f.Q.value = 3; g.gain.value = 0;
   lfo.frequency.value = 5.4; lg.gain.value = 0; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
-  o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(comp); comp.connect(outG); outG.connect(ac.destination);
+  // Everything goes through one bus: a gentle cut of the harsh top end, plus a little room so it doesn't sound dry and boxy
+  bus = ac.createGain();
+  const shelf = ac.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 4500; shelf.gain.value = -6;
+  const conv = ac.createConvolver(), len = Math.floor(ac.sampleRate * 1.8), ir = ac.createBuffer(2, len, ac.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  conv.buffer = ir;
+  const wet = ac.createGain(); wet.gain.value = 0.16;
+  bus.connect(shelf); shelf.connect(comp); shelf.connect(wet); wet.connect(conv); conv.connect(comp);
+  o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(bus); comp.connect(outG); outG.connect(ac.destination);
   [o, o2, lfo].forEach(x => x.start());
   P = {o, o2, g2, f, g, lg};
 }
@@ -274,6 +285,7 @@ function voiceType(t) {
 }
 function synthOn(n) {
   if (!ac || S.sound === 'off') return;
+  if (SAMPLED[S.sound] && sampleOn(n)) { oscOff(); return; }   // recorded instrument (falls back to the synth while it loads)
   const t = ac.currentTime, v = P, tr = S.sound === 'trumpet', f = hz(n);
   const glide = sounding;   // sliding from ray to ray: keep the note going and glide
   [v.o.frequency, v.o2.frequency].forEach(x => { x.cancelScheduledValues(t); if (glide) x.setTargetAtTime(f, t, 0.012); else x.setValueAtTime(f, t); });
@@ -282,7 +294,8 @@ function synthOn(n) {
   v.o.detune.cancelScheduledValues(t);
   v.lg.gain.cancelScheduledValues(t); v.lg.gain.setValueAtTime(0, t); v.lg.gain.setTargetAtTime(tr ? 9 : 6, t + 0.35, 0.3);   // a little vibrato blooms on long notes
   if (!glide) voiceType(t);
-  const bright = tr ? 2200 : 2600, peak = tr ? 0.22 : 0.24;
+  // High notes: darker and a bit quieter, so the top octaves don't turn thin and piercing
+  const top = Math.max(0, n - 70) / 12, bright = (tr ? 2200 : 2600) * Math.pow(0.7, top), peak = (tr ? 0.22 : 0.24) * Math.pow(0.8, top);
   if (tr) {
     // Trumpet: a lip scoop up to pitch and a brassy filter swell. A slur gets a smaller scoop.
     v.o.detune.setValueAtTime(glide ? -20 : -45, t); v.o.detune.setTargetAtTime(0, t, 0.018);
@@ -295,16 +308,79 @@ function synthOn(n) {
   else { v.g.gain.linearRampToValueAtTime(peak, t + (tr ? 0.02 : 0.004)); v.g.gain.setTargetAtTime(peak * 0.85, t + 0.03, 0.2); }
   sounding = true;
 }
-function synthOff() {
+function synthOff() { sampleOff(); oscOff(); }
+function oscOff() {
   if (!ac || !sounding) return; sounding = false;
   const t = ac.currentTime, g = P.g.gain;
   g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.05);
 }
 
+/* ===== Recorded instruments =====
+   Real instrument recordings (FluidR3 GM soundfont, CC BY 3.0, see samples/CREDITS.txt), one every 3 semitones
+   from C2 to C7. The nearest recording is shifted at most a semitone and a half, and looped smoothly while you hold. */
+const SAMPLED = {
+  s_trumpet: {dir: 'trumpet', gain: 1.9},
+  s_flute: {dir: 'flute', gain: 1.6},
+  s_violin: {dir: 'violin', gain: 1.5},
+  s_sax: {dir: 'alto_sax', gain: 1.2},
+};
+const SLO = 36, SHI = 96, SSTEP = 3, LOOP_A = 0.9, LOOP_B = 2.7, XF = 0.25;
+const banks = {};   // sound name -> {bufs: {midi: AudioBuffer}, ready}
+function loopable(buf) {
+  // Crossfade the end of the loop into the audio just before its start, so the jump back is seamless
+  const sr = buf.sampleRate, a = Math.floor(LOOP_A * sr), b = Math.min(Math.floor(LOOP_B * sr), buf.length - 1), f = Math.floor(XF * sr);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < f; i++) { const t = i / f, j = b - f + i; d[j] = d[j] * Math.cos(t * Math.PI / 2) + d[a - f + i] * Math.sin(t * Math.PI / 2); }
+  }
+  buf.loopA = a / sr; buf.loopB = b / sr;
+  return buf;
+}
+function loadBank(name) {
+  const def = SAMPLED[name]; if (!def || !ac || banks[name]) return;
+  const bank = banks[name] = {bufs: {}, ready: false, left: 0};
+  toast('Loading ' + $('cSound').selectedOptions[0].textContent.toLowerCase() + '…');
+  const jobs = [];
+  for (let m = SLO; m <= SHI; m += SSTEP) {
+    bank.left++;
+    jobs.push(fetch(`samples/${def.dir}/${m}.mp3`).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+      .then(ab => new Promise((ok, no) => ac.decodeAudioData(ab, ok, no)))
+      .then(buf => { bank.bufs[m] = loopable(buf); }).catch(() => {}).finally(() => { bank.left--; }));
+  }
+  Promise.all(jobs).then(() => {
+    bank.ready = Object.keys(bank.bufs).length > 0;
+    if (!bank.ready) delete banks[name];   // try again next time it's picked
+    if (S.sound === name) toast(bank.ready ? '' : 'Could not load that sound, using the synth');
+  });
+}
+let toastT = 0;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = !msg; clearTimeout(toastT); if (msg && !/…$/.test(msg)) toastT = setTimeout(() => { el.hidden = true; }, 2500); }
+let sv = null;   // the recorded voice now sounding
+function sampleOn(n) {
+  const bank = banks[S.sound]; if (!bank || !bank.ready) { loadBank(S.sound); return false; }
+  let best = null;
+  for (const k in bank.bufs) if (best == null || Math.abs(k - n) < Math.abs(best - n)) best = +k;
+  const buf = bank.bufs[best], t = ac.currentTime, legato = !!sv;
+  sampleOff(legato ? 0.03 : 0.08);
+  const src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = buf; src.playbackRate.value = Math.pow(2, (n - best) / 12);
+  src.loop = true; src.loopStart = buf.loopA; src.loopEnd = buf.loopB;
+  const lvl = SAMPLED[S.sound].gain * 0.5 * Math.pow(0.85, Math.max(0, n - 74) / 12);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + (legato ? 0.025 : 0.008));
+  src.connect(g); g.connect(bus); src.start(t, legato ? 0.03 : 0);   // a slur skips the very start of the attack
+  sv = {src, g};
+  return true;
+}
+function sampleOff(tc = 0.08) {
+  if (!sv) return; const t = ac.currentTime, {src, g} = sv; sv = null;
+  g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.setTargetAtTime(0, t, tc);
+  try { src.stop(t + tc * 8); } catch (e) {}
+}
+
 /* ===== MIDI out ===== */
 let midiAcc = null, mout = null;
 const ch = () => clamp(S.ch | 0, 1, 16) - 1;
-const GM = {trumpet: 56, synth: 81};
+const GM = {trumpet: 56, synth: 81, s_trumpet: 56, s_flute: 73, s_violin: 40, s_sax: 65};
 function send(b) { if (mout) try { mout.send(b); } catch (e) {} }
 function sendProgram() { if (GM[S.sound] != null) send([0xC0 | ch(), GM[S.sound]]); }
 function listMidi() {
@@ -382,8 +458,9 @@ document.addEventListener('dblclick', e => e.preventDefault());
 const octUI = () => { $('oVal').textContent = 'oct ' + S.oct; };
 $('oDn').addEventListener('click', () => { S.oct = clamp(S.oct - 1, 1, 7); save(); octUI(); update(); });
 $('oUp').addEventListener('click', () => { S.oct = clamp(S.oct + 1, 1, 7); save(); octUI(); update(); });
+if (![...$('cSound').options].some(o => o.value === S.sound)) S.sound = DEF.sound;
 $('cSound').value = S.sound;
-$('cSound').addEventListener('change', e => { S.sound = e.target.value; save(); sendProgram(); if (S.sound === 'off') synthOff(); });
+$('cSound').addEventListener('change', e => { synthOff(); midiOff(); note = null; S.sound = e.target.value; save(); sendProgram(); loadBank(S.sound); update(); });
 $('cLevel').addEventListener('click', setLevel);
 octUI();
 
@@ -424,7 +501,7 @@ const keepAwake = () => { try { if (navigator.wakeLock && !document.hidden) navi
 document.addEventListener('visibilitychange', () => { if (!document.hidden && started) { keepAwake(); if (ac && ac.state !== 'running') ac.resume(); } });
 $('bGo').addEventListener('click', async () => {
   const perms = askMotion();                         // iPhone needs this first, straight from the tap
-  try { buildEngine(); ac.resume(); } catch (e) { $('sMsg').textContent = 'Audio could not start: ' + e.message; return; }
+  try { buildEngine(); ac.resume(); loadBank(S.sound); } catch (e) { $('sMsg').textContent = 'Audio could not start: ' + e.message; return; }
   startSensorApi();
   try { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen({navigationUI: 'hide'}).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('portrait').catch(() => {}), () => {}); } catch (e) {}
   keepAwake();
@@ -512,6 +589,6 @@ function draw() {
 requestAnimationFrame(frame);
 
 // Testing hook: lets an automated check read the state
-window.__wheel = {S, M, O, feed, rayAt, geo, note: () => note, ray: () => ray, ac: () => ac};
+window.__wheel = {S, M, O, feed, rayAt, geo, sv: () => sv, banks, note: () => note, ray: () => ray, ac: () => ac};
 }
 </script>
