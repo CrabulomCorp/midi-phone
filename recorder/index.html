@@ -37,7 +37,7 @@ select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(-
 
 <h1>MOTION RECORDER</h1>
 <button id="free">Just record</button>
-<p id="freeTip">No prompts. Tap it, pretend to play up and down through octaves however feels natural, then tap Stop and share.</p>
+<p id="freeTip">Opens Wheel 3 with a Rec button. Tap Rec, play up and down through octaves however feels natural, then tap Stop and share. It records your motion and what the wheel plays.</p>
 <p id="orTip" style="margin-top:6px;color:var(--ink)">Or follow prompts:</p>
 <div id="intro">
   <p>A short Simon-says of 38 prompts, about a minute and a quarter at Medium speed. Hold the phone the way you play the Wheel. Each prompt shows an octave (HIGH, MIDDLE or LOW), sometimes a sharp ♯ or flat ♭, and a note. Move the phone the way you'd like that to work, and swipe your thumb toward the note like on the Wheel if you want. Move when the prompt changes, at playing speed.</p>
@@ -178,7 +178,7 @@ async function startFree() {
   const bar = $('bar'); bar.style.transition = 'none'; bar.style.width = '0';
   timer = setInterval(() => { $('cnt').textContent = ((performance.now() - t0) / 1000).toFixed(0) + ' s'; }, 250);
 }
-$('free').addEventListener('click', startFree);
+$('free').addEventListener('click', () => { location.href = '../wheel3/?rec'; });   // records inside Wheel 3 itself, so you play normally
 function finish() {
   clearInterval(timer); timer = null; recording = false; step = -1; $('stop').textContent = 'Stop early';
   $('stage').hidden = $('stopRow').hidden = true;

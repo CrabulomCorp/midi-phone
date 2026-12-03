@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheel 3 v2</title>
+<title>Wheel 3 v3</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,6 +21,8 @@ button,select,input{font:inherit;color:inherit}
 .bar > *{pointer-events:auto}
 #cReach{position:fixed;z-index:3;right:10px;top:calc(env(safe-area-inset-top,0px) + 50px)}
 #cSnap{position:fixed;z-index:3;left:10px;top:calc(env(safe-area-inset-top,0px) + 50px)}
+#cRec{position:fixed;z-index:3;left:10px;top:calc(env(safe-area-inset-top,0px) + 90px)}
+#cRec.on{background:#ff3b5c;border-color:#ff3b5c;color:#fff}
 .chip.on{color:var(--bg);background:var(--hot);border-color:var(--hot);font-weight:700}
 h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 2px;pointer-events:none!important}
 h1 small{font:500 12px Archivo,sans-serif;color:var(--dim);margin-left:4px;letter-spacing:0}
@@ -65,6 +67,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   <button class="chip" id="cLevel" title="Take how you hold the phone now as level">Level</button>
   <button class="chip" id="cSet" aria-label="Settings">⚙</button>
 </div>
+<button class="chip" id="cRec" hidden>● Rec</button>
 <button class="chip" id="cSnap" title="A tilt into the next octave stays there until you tilt back">Snap</button>
 <button class="chip" id="cReach" title="Swiping far out doubles the tilt">Long swipe</button>
 
@@ -96,6 +99,18 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   </div>
 </div>
 
+<div class="over" id="recOut" hidden>
+  <div class="card">
+    <h3>Recording</h3>
+    <p id="recSum"></p>
+    <button class="go" id="recShare">Share file</button>
+    <button class="btn" id="recCopy">Copy text</button>
+    <button class="btn" id="recDl">Download</button>
+    <p id="recMsg" style="color:var(--hot)"></p>
+    <button class="btn" id="recClose">Close</button>
+  </div>
+</div>
+
 <div class="over" id="sheet" hidden>
   <div class="card">
     <h3>Settings</h3>
@@ -115,6 +130,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <p style="font-size:12.5px">MIDI sends plain notes on one channel, sliding legato from ray to ray, with a General MIDI program change for the sound (Trumpet 57, Synth = Lead 2, 82).</p>
     <button class="btn" id="bZero">Take how I hold it now as level</button>
     <p class="dbg" id="sDbg"></p>
+    <button class="btn" id="bRec">Record my playing (shows a Rec button)</button>
     <button class="go" id="bDone">Done</button>
   </div>
 </div>
@@ -122,7 +138,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 2;
+const VERSION = 3;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -139,7 +155,7 @@ async function checkUpdate() {
     newV = j.v;
     // Before Start is tapped, jump straight into the new version. Once per version, so a stale cache can't loop.
     let tried = 0; try { tried = +sessionStorage.getItem('upTryWheel3') || 0; } catch (e) {}
-    if (!started && tried < j.v) { try { sessionStorage.setItem('upTryWheel3', j.v); } catch (e) {} location.replace(location.pathname + '?v=' + j.v); return; }
+    if (!started && tried < j.v) { try { sessionStorage.setItem('upTryWheel3', j.v); } catch (e) {} location.replace(location.pathname + '?v=' + j.v + (/[?&]rec/.test(location.search) ? '&rec' : '')); return; }
     $('upd').hidden = false;   // mid-session: never interrupt, just offer the banner
   } catch (e) {}
 }
@@ -245,12 +261,20 @@ function feed(a) {
   M.ov = t >= 0 ? t / S.tilt : t / dn;
   const oct = zone(M.ov, M.oct, -1, 1, TILT_HYST / S.tilt);
   if (acc !== M.acc || oct !== M.oct) { snapStep(oct); M.acc = acc; M.oct = oct; update(); }
+  if (REC.on && a.elev !== undefined) recRow();
 }
 // Octave snap: each tilt into a new octave zone steps the latched octave by one, like a ratchet.
 // Coming back level keeps it. Only a fresh tilt (out of level, or straight across to the other side) steps again.
 const snapMax = () => Math.max(1, (S.snapRange - 1) / 2);
 function snapStep(oct) { if (S.snap && oct !== 0 && oct !== M.oct) M.snap = clamp(M.snap + oct, -snapMax(), snapMax()); }
 const shift = () => S.snap ? M.snap : M.oct;   // the octave shift that plays
+/* ===== Recording: everything the wheel sees and plays, so it can be tuned to how you really move ===== */
+const REC = {on: false, t0: 0, rows: []};
+function recRow() {
+  REC.rows.push([Math.round(performance.now() - REC.t0), O.elev, O.roll, S.tiltZero, S.rollZero, M.tw, M.tl,
+    DR.axes.elev.spd, DR.axes.roll.spd, M.acc, M.oct, shift(), ray, note == null ? '' : note,
+    thumb ? Math.round(thumb.x - geo.cx) : '', thumb ? Math.round(thumb.y - geo.cy) : '']);
+}
 let sensorApi = null;
 function startSensorApi() {
   if (!('RelativeOrientationSensor' in window) || sensorApi) return;
@@ -539,6 +563,46 @@ $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none
 $('bZero').addEventListener('click', setLevel);
 $('cSet').addEventListener('click', () => { setUI(); $('sheet').hidden = false; });
 $('bDone').addEventListener('click', () => { $('sheet').hidden = true; });
+
+/* ===== Rec button ===== */
+let recShown = /[?&]rec/.test(location.search);
+const recUI = () => { const b = $('cRec'); b.hidden = !recShown; b.classList.toggle('on', REC.on); b.textContent = REC.on ? '■ Stop ' + Math.round((performance.now() - REC.t0) / 1000) + 's' : '● Rec'; };
+setInterval(() => { if (REC.on) recUI(); }, 500);
+$('bRec').addEventListener('click', () => { recShown = true; recUI(); $('sheet').hidden = true; });
+$('cRec').addEventListener('click', () => {
+  if (!REC.on) { REC.rows = []; REC.t0 = performance.now(); REC.on = true; recUI(); return; }
+  REC.on = false; recUI();
+  const r = REC.rows, secs = r.length ? r[r.length - 1][0] / 1000 : 0, played = r.filter(x => x[13] !== '').length;
+  $('recSum').textContent = r.length ? `${r.length} samples over ${secs.toFixed(1)} s, playing a note in ${Math.round(100 * played / r.length)}% of them. Share it with Claude.` : 'No motion was recorded. Is motion access allowed?';
+  $('recMsg').textContent = ''; $('recOut').hidden = false;
+});
+const f1 = v => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 10) / 10 : v;
+function recCsv() {
+  return `# Wheel 3 v${VERSION} recording ${new Date().toISOString()} · settings ${JSON.stringify({twist: S.twist, tilt: S.tilt, drift: S.drift, snap: S.snap, snapRange: S.snapRange, useReach: S.useReach, oct: S.oct})} · ${navigator.userAgent.replace(/[\r\n]/g, ' ')}\n`
+    + '# t=ms; up/roll=phone tilt and twist (deg); home_up/home_roll=drift-following home; tw/tl=twist and tilt from home; spd_up/spd_roll=smoothed speed (deg/s)\n'
+    + '# acc=-1 flat/0/1 sharp; zone=tilt octave zone; shift=octave shift playing (snap or zone); ray=0 C..6 B, -1 rest; note=MIDI note sounding; tx/ty=thumb from wheel middle (px)\n'
+    + 't,up,roll,home_up,home_roll,tw,tl,spd_up,spd_roll,acc,zone,shift,ray,note,tx,ty\n'
+    + REC.rows.map(x => x.map(f1).join(',')).join('\n') + '\n';
+}
+const recName = () => `wheel3-play-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+$('recShare').addEventListener('click', async () => {
+  const text = recCsv();
+  try {
+    const file = new File([text], recName(), {type: 'text/csv'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'Wheel 3 recording'}); return; }
+    if (navigator.share) { await navigator.share({title: 'Wheel 3 recording', text}); return; }
+    $('recMsg').textContent = 'Sharing isn\'t available here. Use Copy text or Download.';
+  } catch (e) { if (e.name !== 'AbortError') $('recMsg').textContent = 'Share failed: ' + e.message; }
+});
+$('recCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(recCsv()); $('recMsg').textContent = 'Copied. Paste it into the chat.'; } catch (e) { $('recMsg').textContent = 'Copy failed. Try Share file or Download.'; }
+});
+$('recDl').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([recCsv()], {type: 'text/csv'})); a.download = recName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$('recClose').addEventListener('click', () => { $('recOut').hidden = true; });
+recUI();
 setInterval(() => {
   if ($('sheet').hidden) return;
   const name = src === 'sensor' ? 'gyro sensor' : src ? 'orientation events' : 'none (the bars at the bottom are switches)';
