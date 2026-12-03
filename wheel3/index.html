@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheel 3 v1</title>
+<title>Wheel 3 v2</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,6 +20,7 @@ button,select,input{font:inherit;color:inherit}
 .bar{position:fixed;left:0;right:0;top:0;z-index:3;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0;display:flex;gap:6px;align-items:center;pointer-events:none}
 .bar > *{pointer-events:auto}
 #cReach{position:fixed;z-index:3;right:10px;top:calc(env(safe-area-inset-top,0px) + 50px)}
+#cSnap{position:fixed;z-index:3;left:10px;top:calc(env(safe-area-inset-top,0px) + 50px)}
 .chip.on{color:var(--bg);background:var(--hot);border-color:var(--hot);font-weight:700}
 h1{font:900 20px/1 Archivo,sans-serif;letter-spacing:-.02em;margin:0 auto 0 2px;pointer-events:none!important}
 h1 small{font:500 12px Archivo,sans-serif;color:var(--dim);margin-left:4px;letter-spacing:0}
@@ -64,6 +65,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   <button class="chip" id="cLevel" title="Take how you hold the phone now as level">Level</button>
   <button class="chip" id="cSet" aria-label="Settings">⚙</button>
 </div>
+<button class="chip" id="cSnap" title="A tilt into the next octave stays there until you tilt back">Snap</button>
 <button class="chip" id="cReach" title="Swiping far out doubles the tilt">Long swipe</button>
 
 <div id="hud">
@@ -85,6 +87,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Back in</dt><dd>Slide back to the middle, or lift, to stop.</dd>
       <dt>Twist</dt><dd>Right for sharp, left for flat.</dd>
       <dt>Tilt</dt><dd>Up for an octave up, down for an octave down.</dd>
+      <dt>Snap</dt><dd>When the Snap button (top left) is on, a tilt into the next octave stays there after you come back level. Tilt again to step one more octave, or the other way to step back.</dd>
       <dt>Long swipe</dt><dd>When the Long swipe button (top right) is on, swiping far out, past the faint ring, doubles your tilt, so half the tilt is enough.</dd>
     </dl>
     <p>Hold the phone the way that feels comfortable when you tap Start. That becomes "home". Slow drift, like slouching or shifting your grip, moves home along with you, so only quick twists and tilts change the note. The Level button resets home any time.</p>
@@ -100,6 +103,8 @@ input[type=range]{width:100%;accent-color:var(--hot)}
     <label class="set">Drift filter<input type="range" id="sDrift" min="0" max="60" step="1"><b id="vDrift"></b></label>
     <p style="font-size:12.5px;margin-top:-4px">Twist and tilt slower than this count as drift and are ignored. Quick moves still count. 0 turns it off.</p>
     <label class="set">Long swipe<select id="sUseReach"><option value="1">Doubles the tilt</option><option value="0">Does nothing</option></select></label>
+    <label class="set">Octave snap<select id="sSnap"><option value="0">Off</option><option value="1">On: tilt steps, level keeps it</option></select></label>
+    <label class="set">Snap range<select id="sSnapRange"><option value="3">3 octaves (1 up, 1 down)</option><option value="5">5 octaves (2 up, 2 down)</option><option value="7">7 octaves (3 up, 3 down)</option></select></label>
     <label class="set">Tilt needs<input type="range" id="sTilt" min="5" max="40" step="1"><b id="vTilt"></b></label>
     <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.32" step="0.01"><b id="vRest"></b></label>
     <label class="set">Wheel middle<select id="sFollow"><option value="1">Wherever I press</option><option value="0">Fixed in place</option></select></label>
@@ -117,7 +122,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 1;
+const VERSION = 2;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -144,10 +149,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 /* ===== Settings (the tweak points) ===== */
 // twist: degrees of twist for sharp/flat. tilt: degrees up (or down) from your level for an octave.
+// snap: 1 = a tilt into the next octave latches it; come back level and it stays until a tilt the other way.
+// snapRange: with snap, how many octaves you can step through (3 = one up and one down from where you start).
 // drift: twist and tilt slower than this many degrees a second count as drift, and home quietly follows them (0 = off).
 // follow: 1 = the wheel's middle jumps to wherever the thumb presses, so you play by swipe angle alone.
 // rest: middle circle radius as a share of the screen's short side. cy: wheel centre, share of screen height.
-const DEF = {oct: 4, sound: 's_trumpet', twist: 8, tilt: 15, rest: 0.17, cy: 0.56, follow: 1, useReach: 1, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30, drift: 20};
+const DEF = {oct: 4, sound: 's_trumpet', twist: 9, tilt: 9, rest: 0.17, cy: 0.56, follow: 1, useReach: 0, snap: 0, snapRange: 3, vol: 0.8, midiOut: 'auto', ch: 1, rollZero: 0, tiltZero: 30, drift: 10};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheel3') || '{}')); } catch (e) {}
 if (!S.realV) { S.realV = 1; S.sound = DEF.sound; }   // once: start on the new recorded trumpet
@@ -193,7 +200,7 @@ function zone(v, cur, lo, hi, h) {
   const hiE = hi - (cur > 0 ? h : 0), loE = lo + (cur < 0 ? h : 0);
   return v > hiE ? 1 : v < loE ? -1 : 0;
 }
-const M = {acc: 0, oct: 0, tw: 0, tl: 0, av: 0, boost: 0, ov: 0};   // boost: 0..1, how far past the outer ring the thumb is   // live accidental (-1/0/1) and octave shift (-1/0/1), plus raw angles for the meters
+const M = {snap: 0, acc: 0, oct: 0, tw: 0, tl: 0, av: 0, boost: 0, ov: 0};   // boost: 0..1, how far past the outer ring the thumb is   // live accidental (-1/0/1) and octave shift (-1/0/1), plus raw angles for the meters
 /* ===== Drift filter: home (S.rollZero, S.tiltZero) follows slow motion, never quick moves =====
    Each axis is watched on its own. Motion slower than S.drift degrees a second is drift (slouching, shifting
    your grip), so home moves along with it and twist and tilt stay where they were. A quick move (faster than
@@ -237,8 +244,13 @@ function feed(a) {
   const t = M.tl * (1 + (S.useReach ? M.boost : 0));
   M.ov = t >= 0 ? t / S.tilt : t / dn;
   const oct = zone(M.ov, M.oct, -1, 1, TILT_HYST / S.tilt);
-  if (acc !== M.acc || oct !== M.oct) { M.acc = acc; M.oct = oct; update(); }
+  if (acc !== M.acc || oct !== M.oct) { snapStep(oct); M.acc = acc; M.oct = oct; update(); }
 }
+// Octave snap: each tilt into a new octave zone steps the latched octave by one, like a ratchet.
+// Coming back level keeps it. Only a fresh tilt (out of level, or straight across to the other side) steps again.
+const snapMax = () => Math.max(1, (S.snapRange - 1) / 2);
+function snapStep(oct) { if (S.snap && oct !== 0 && oct !== M.oct) M.snap = clamp(M.snap + oct, -snapMax(), snapMax()); }
+const shift = () => S.snap ? M.snap : M.oct;   // the octave shift that plays
 let sensorApi = null;
 function startSensorApi() {
   if (!('RelativeOrientationSensor' in window) || sensorApi) return;
@@ -261,7 +273,7 @@ addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 const needsPerm = !!(window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission);
 const askMotion = () => needsPerm ? DeviceOrientationEvent.requestPermission().catch(() => {}) : Promise.resolve();
-function setLevel() { if (!O.got) return; S.rollZero = O.roll; S.tiltZero = clamp(O.elev, -10, 75); for (const ax of Object.values(DR.axes)) { ax.fast = false; ax.took = 0; } save(); M.acc = 0; M.oct = 0; feed({}); }
+function setLevel() { if (!O.got) return; S.rollZero = O.roll; S.tiltZero = clamp(O.elev, -10, 75); for (const ax of Object.values(DR.axes)) { ax.fast = false; ax.took = 0; } save(); M.acc = 0; M.oct = 0; M.snap = 0; feed({}); }
 
 /* ===== Meters at the bottom. With no motion sensors they become tap switches. ===== */
 let manual = false;
@@ -273,7 +285,7 @@ function hudTap(el, fn) {
   });
 }
 hudTap($('mTw'), z => { M.acc = z; });
-hudTap($('mTl'), z => { M.oct = z; });
+hudTap($('mTl'), z => { snapStep(z); M.oct = z; });
 function hudDraw() {
   const put = (hl, dot, el, z, v, reach) => {
     hl.style.left = `calc(${(z + 1) * 33.33}% + 1px)`;
@@ -432,7 +444,7 @@ function midiOff() { if (midiNote != null) { send([0x80 | ch(), midiNote, 0]); m
 
 /* ===== Playing ===== */
 let ray = -1, note = null;   // ray under the thumb (-1 = resting) and the MIDI note sounding
-const noteOf = i => 12 * (S.oct + 1 + M.oct) + RAYS[i][1] + M.acc;
+const noteOf = i => 12 * (S.oct + 1 + shift()) + RAYS[i][1] + M.acc;
 const nameOf = i => RAYS[i][0] + ACC[M.acc];
 // Something changed (ray, twist or tilt): make the sound match
 function update() {
@@ -501,7 +513,7 @@ const fmt = {drift: v => v ? v + '°/s' : 'off', twist: v => v + '°', tilt: v =
 const SL = {sDrift: 'drift', sTwist: 'twist', sTilt: 'tilt', sRest: 'rest', sCy: 'cy', sVol: 'vol'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
-  $('sCh').value = S.ch; $('sUseReach').value = S.useReach ? '1' : '0'; $('sFollow').value = S.follow ? '1' : '0';
+  $('sCh').value = S.ch; $('sUseReach').value = S.useReach ? '1' : '0'; $('sFollow').value = S.follow ? '1' : '0'; $('sSnap').value = S.snap ? '1' : '0'; $('sSnapRange').value = String(S.snapRange);
 }
 for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   S[k] = +e.target.value;
@@ -515,6 +527,13 @@ $('sUseReach').addEventListener('change', e => { S.useReach = +e.target.value; s
 function reachUI() { const b = $('cReach'); b.classList.toggle('on', !!S.useReach); b.textContent = 'Long swipe ' + (S.useReach ? 'on' : 'off'); }
 $('cReach').addEventListener('click', () => { S.useReach = S.useReach ? 0 : 1; save(); reachUI(); if (O.got) feed({}); });
 reachUI();
+// Octave snap toggle on the main screen; switching it (either way) starts back at the home octave
+function snapUI() { const b = $('cSnap'); b.classList.toggle('on', !!S.snap); b.textContent = 'Snap ' + (S.snap ? 'on' : 'off'); }
+function setSnap(v) { S.snap = v ? 1 : 0; M.snap = 0; save(); snapUI(); setUI(); update(); }
+$('cSnap').addEventListener('click', () => setSnap(!S.snap));
+$('sSnap').addEventListener('change', e => setSnap(+e.target.value));
+$('sSnapRange').addEventListener('change', e => { S.snapRange = +e.target.value; M.snap = clamp(M.snap, -snapMax(), snapMax()); save(); update(); });
+snapUI();
 $('sFollow').addEventListener('change', e => { S.follow = +e.target.value; save(); layout(); });
 $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
 $('bZero').addEventListener('click', setLevel);
@@ -524,7 +543,7 @@ setInterval(() => {
   if ($('sheet').hidden) return;
   const name = src === 'sensor' ? 'gyro sensor' : src ? 'orientation events' : 'none (the bars at the bottom are switches)';
   $('sDbg').textContent = `motion: ${name} · ${rate}/s` + (apiErr ? ` · sensor API: ${apiErr}` : '')
-    + (O.got ? ` · up ${Math.round(O.elev)}° (home ${Math.round(S.tiltZero)}°) · twist ${Math.round(M.tw)}° · speed ${Math.round(DR.axes.roll.spd)}/${Math.round(DR.axes.elev.spd)}°/s` : '')
+    + (O.got ? ` · up ${Math.round(O.elev)}° (home ${Math.round(S.tiltZero)}°) · twist ${Math.round(M.tw)}° · speed ${Math.round(DR.axes.roll.spd)}/${Math.round(DR.axes.elev.spd)}°/s · octave ${shift() > 0 ? '+' : ''}${shift()}` : '')
     + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
 }, 250);
 
@@ -591,7 +610,7 @@ function draw() {
     c.font = `900 ${sz}px Archivo, sans-serif`;
     c.fillText(nameOf(i), x, y);
     c.font = `700 ${Math.round(sz * 0.32)}px Archivo, sans-serif`;
-    c.globalAlpha = 0.7; c.fillText(String(S.oct + M.oct), x, y + sz * 0.62); c.globalAlpha = 1;
+    c.globalAlpha = 0.7; c.fillText(String(S.oct + shift()), x, y + sz * 0.62); c.globalAlpha = 1;
   }
   // Rest circle in the middle
   c.fillStyle = '#100e1a'; c.beginPath(); c.arc(cx, cy, r0, 0, 7); c.fill();
@@ -600,12 +619,12 @@ function draw() {
   c.fillStyle = '#f4efe6';
   if (ray >= 0) {
     c.font = `900 ${Math.round(r0 * 0.62)}px Archivo, sans-serif`;
-    c.fillText(nameOf(ray) + (S.oct + M.oct), cx, cy);
+    c.fillText(nameOf(ray) + (S.oct + shift()), cx, cy);
   } else {
     c.font = `900 ${Math.round(r0 * 0.5)}px Archivo, sans-serif`;
     c.globalAlpha = 0.85; c.fillText(M.acc ? ACC[M.acc] : '♮', cx, cy - r0 * 0.12);
     c.font = `700 ${Math.round(r0 * 0.2)}px Archivo, sans-serif`;
-    c.fillStyle = '#958fab'; c.fillText(M.oct > 0 ? '8va ▲' : M.oct < 0 ? '8va ▼' : 'rest', cx, cy + r0 * 0.42); c.globalAlpha = 1;
+    c.fillStyle = '#958fab'; c.fillText(shift() ? (Math.abs(shift()) > 1 ? Math.abs(shift()) + ' oct ' : '8va ') + (shift() > 0 ? '▲' : '▼') : 'rest', cx, cy + r0 * 0.42); c.globalAlpha = 1;
   }
   // Long swipe ring: past it, tilt counts double
   if (S.useReach && thumb) {
