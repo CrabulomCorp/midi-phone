@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Motion Recorder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#08070e">
+<style>
+/* MOTION RECORDER: records how you move the phone (tilt, twist, turn, and how fast) so the Wheel can be tuned to it.
+   Tap Low / Middle / High as you move to each octave, then Stop and Share the file. */
+:root{color-scheme:dark;--bg:#08070e;--panel:#14121f;--line:#2d2943;--ink:#f4efe6;--dim:#958fab;--hot:#ffd23f;--cool:#5de0ff;--warm:#ff5ac8}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.4 system-ui,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 12px);gap:10px}
+h1{margin:0;font-size:20px;letter-spacing:.04em}
+p{margin:0;color:var(--dim)}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#live{font:13px/1.4 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap}
+#marks{flex:1;display:flex;flex-direction:column;gap:10px;min-height:0}
+#marks button{flex:1;font-size:26px;font-weight:800;letter-spacing:.06em}
+#marks button.on{border-color:var(--hot);color:var(--hot);background:#2a2410}
+#marks button:disabled{opacity:.35}
+#rec.on{background:#3a0f1c;border-color:var(--warm);color:var(--warm)}
+#out{display:flex;flex-direction:column;gap:8px}
+#sum{font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;background:var(--panel);border-radius:12px;padding:10px;max-height:30vh;overflow:auto;-webkit-user-select:text;user-select:text}
+#msg{color:var(--hot);min-height:1.4em}
+</style>
+
+<h1>MOTION RECORDER</h1>
+<p id="intro">Hold the phone the way you play the Wheel. Tap Record, then move between octaves the way you'd like to. Each time you go to an octave, tap its button (High, Middle or Low). Go up and down a few times, at playing speed. Then tap Stop and Share.</p>
+<div class="row"><button id="rec">Record</button></div>
+<div id="live">motion: waiting…</div>
+<div id="marks">
+  <button data-m="1" disabled>HIGH</button>
+  <button data-m="0" disabled>MIDDLE</button>
+  <button data-m="-1" disabled>LOW</button>
+</div>
+<div id="out" hidden>
+  <div id="sum"></div>
+  <div class="row"><button id="share">Share file</button><button id="copy">Copy text</button></div>
+  <div class="row"><button id="dl">Download</button><button id="again">Record again</button></div>
+</div>
+<div id="msg"></div>
+
+<script>
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const D = Math.PI / 180, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const wrap = d => ((d + 540) % 360) - 180;
+// Same tilt ("up": how far the top edge points up) and twist (roll around the long axis) as the Wheel uses
+function angles(a, b, g) {
+  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
+  const Y = [-cB * sA, cA * cB, sB];
+  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
+  const elev = Math.asin(clamp(Y[2], -1, 1)) / D;
+  const u = [-sB * Y[0], -sB * Y[1], 1 - sB * Y[2]];
+  const r = [Y[1] * u[2] - Y[2] * u[1], Y[2] * u[0] - Y[0] * u[2], Y[0] * u[1] - Y[1] * u[0]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  return {elev, roll: Math.atan2(dot(Z, r), dot(Z, u)) / D};
+}
+const NAME = {'1': 'high', '0': 'middle', '-1': 'low'};
+let recording = false, t0 = 0, rows = [], mark = '', cur = null, gyro = [0, 0, 0], n = 0, rate = 0, src = null;
+setInterval(() => { rate = n; n = 0; }, 1000);
+
+addEventListener('devicemotion', e => { const r = e.rotationRate; if (r) gyro = [r.alpha || 0, r.beta || 0, r.gamma || 0]; });
+function onOrient(e) {
+  if (e.beta == null) return;
+  if (!src) src = e.type;
+  if (e.type !== src) return;
+  n++;
+  cur = {a: e.alpha || 0, b: e.beta, g: e.gamma || 0, ...angles(e.alpha || 0, e.beta, e.gamma || 0)};
+  if (recording) rows.push([Math.round(performance.now() - t0), cur.a, cur.b, cur.g, cur.elev, cur.roll, gyro[0], gyro[1], gyro[2], mark]);
+}
+addEventListener('deviceorientation', onOrient);
+addEventListener('deviceorientationabsolute', onOrient);
+const askMotion = () => {
+  const p = [];
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) p.push(DeviceOrientationEvent.requestPermission().catch(() => {}));
+  if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) p.push(DeviceMotionEvent.requestPermission().catch(() => {}));
+  return Promise.all(p);
+};
+setInterval(() => {
+  $('live').textContent = cur
+    ? `up ${cur.elev.toFixed(0)}°  twist ${cur.roll.toFixed(0)}°  turn ${cur.a.toFixed(0)}°  · ${rate}/s` + (recording ? `\nrecording ${((performance.now() - t0) / 1000).toFixed(1)} s · ${NAME[current] ? 'at ' + NAME[current] : 'tap the octave you are at'}` : '')
+    : 'motion: none yet' + (recording ? ' (no motion sensor found?)' : '');
+}, 150);
+
+let current = null;   // the octave last tapped; every row after a tap carries it
+const marks = [...document.querySelectorAll('#marks button')];
+marks.forEach(b => b.addEventListener('pointerdown', e => {
+  e.preventDefault(); if (!recording) return;
+  current = b.dataset.m; mark = current;
+  marks.forEach(x => x.classList.toggle('on', x === b));
+  if (navigator.vibrate) navigator.vibrate(15);
+}));
+function start() {
+  rows = []; current = null; mark = ''; t0 = performance.now(); recording = true;
+  $('rec').textContent = 'Stop'; $('rec').classList.add('on'); $('out').hidden = true; $('intro').hidden = true; $('msg').textContent = '';
+  marks.forEach(x => { x.disabled = false; x.classList.remove('on'); });
+}
+function stop() {
+  recording = false;
+  $('rec').textContent = 'Record'; $('rec').classList.remove('on');
+  marks.forEach(x => { x.disabled = true; x.classList.remove('on'); });
+  summary(); $('out').hidden = false;
+}
+$('rec').addEventListener('click', async () => { if (recording) return stop(); await askMotion(); start(); });
+$('again').addEventListener('click', () => { $('out').hidden = true; $('intro').hidden = false; });
+
+const f1 = v => Math.round(v * 10) / 10;
+function csv() {
+  const head = `# Wheel motion recording ${new Date().toISOString()} · ${navigator.userAgent.replace(/[\r\n]/g, ' ')}\n`
+    + '# t=ms since Record; alpha/beta/gamma=raw orientation; up/twist=Wheel tilt and twist (deg); ga/gb/gg=rotation speed (deg/s); oct=octave last tapped\n'
+    + 't,alpha,beta,gamma,up,twist,ga,gb,gg,oct\n';
+  return head + rows.map(r => r.slice(0, 9).map((v, i) => i ? f1(v) : v).concat(NAME[r[9]] || '').join(',')).join('\n') + '\n';
+}
+function summary() {
+  const by = {};
+  for (const r of rows) { const k = NAME[r[9]]; if (!k) continue; (by[k] = by[k] || []).push(r); }
+  const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
+  let s = `${rows.length} samples over ${rows.length ? (rows[rows.length - 1][0] / 1000).toFixed(1) : 0} s\n`;
+  for (const k of ['high', 'middle', 'low']) if (by[k]) s += `${k.padEnd(6)} up ${med(by[k].map(r => r[4])).toFixed(0).padStart(4)}°  twist ${med(by[k].map(r => r[5])).toFixed(0).padStart(4)}°  (${by[k].length})\n`;
+  if (!rows.length) s += 'No motion was recorded. Does this phone have motion sensors, and was motion access allowed?';
+  $('sum').textContent = s;
+}
+const fileName = () => `wheel-motion-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+$('share').addEventListener('click', async () => {
+  const text = csv();
+  try {
+    const file = new File([text], fileName(), {type: 'text/csv'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'Wheel motion'}); return; }
+    if (navigator.share) { await navigator.share({title: 'Wheel motion', text}); return; }
+    $('msg').textContent = 'Sharing isn\'t available here. Use Copy text or Download.';
+  } catch (e) { if (e.name !== 'AbortError') $('msg').textContent = 'Share failed: ' + e.message; }
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(csv()); $('msg').textContent = 'Copied. Paste it into the chat.'; }
+  catch (e) { $('msg').textContent = 'Copy failed. Try Share file or Download.'; }
+});
+$('dl').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv()], {type: 'text/csv'})); a.download = fileName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+}
+</script>
