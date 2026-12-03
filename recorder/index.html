@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Motion Recorder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#08070e">
+<style>
+/* MOTION RECORDER: a short Simon-says. It flashes one simple prompt at a time (an octave, sometimes a sharp or
+   flat, and a note to swipe toward), you do it, and it records the phone's motion next to each prompt. */
+:root{color-scheme:dark;--bg:#08070e;--panel:#14121f;--line:#2d2943;--ink:#f4efe6;--dim:#958fab;--hot:#ffd23f;--cool:#5de0ff;--warm:#ff5ac8}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.4 system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 12px);gap:10px}
+h1{margin:0;font-size:20px;letter-spacing:.04em}
+p{margin:0;color:var(--dim)}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#go{background:var(--hot);color:#111;border:0;font-weight:800;font-size:18px;padding:16px}
+#stop.on{background:#3a0f1c;border-color:var(--warm);color:var(--warm)}
+#live{font:12px/1.4 ui-monospace,monospace;color:var(--dim)}
+#stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:20px;touch-action:none;position:relative;overflow:hidden}
+#oct{font-size:64px;font-weight:900;letter-spacing:.04em;line-height:1}
+#oct.high{color:var(--cool)}#oct.low{color:var(--warm)}#oct.middle{color:var(--ink)}
+#acc{font-size:54px;font-weight:800;color:var(--hot);line-height:1;min-height:1em}
+#note{font-size:22px;color:var(--dim)}
+#next{position:absolute;bottom:12px;font-size:14px;color:var(--dim)}
+#bar{position:absolute;left:0;top:0;height:5px;background:var(--hot);width:0}
+#cnt{position:absolute;top:12px;font-size:13px;color:var(--dim)}
+#out{display:flex;flex-direction:column;gap:8px}
+#sum{font:12.5px/1.45 ui-monospace,monospace;white-space:pre-wrap;background:var(--panel);border-radius:12px;padding:10px;max-height:40vh;overflow:auto;-webkit-user-select:text;user-select:text}
+#msg{color:var(--hot);min-height:1.4em}
+label{display:flex;gap:8px;align-items:center;color:var(--dim)}
+select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px}
+</style>
+
+<h1>MOTION RECORDER</h1>
+<div id="intro">
+  <p>A short Simon-says of 38 prompts, about a minute and a quarter at Medium speed. Hold the phone the way you play the Wheel. Each prompt shows an octave (HIGH, MIDDLE or LOW), sometimes a sharp ♯ or flat ♭, and a note. Move the phone the way you'd like that to work, and swipe your thumb toward the note like on the Wheel if you want. Move when the prompt changes, at playing speed.</p>
+  <p style="margin-top:8px">The small "next" line shows what's coming, so you can move right on the change.</p>
+</div>
+<label id="paceRow">Speed <select id="pace"><option value="2600">Slow</option><option value="2000" selected>Medium</option><option value="1400">Fast</option></select></label>
+<button id="go">Start</button>
+<div id="stage" hidden>
+  <div id="bar"></div><div id="cnt"></div>
+  <div id="oct"></div><div id="acc"></div><div id="note"></div>
+  <div id="next"></div>
+</div>
+<div class="row" id="stopRow" hidden><button id="stop" class="on">Stop early</button></div>
+<div id="live"></div>
+<div id="out" hidden>
+  <div id="sum"></div>
+  <div class="row"><button id="share">Share file</button><button id="copy">Copy text</button></div>
+  <div class="row"><button id="dl">Download</button><button id="again">Do it again</button></div>
+</div>
+<div id="msg"></div>
+
+<script>
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const D = Math.PI / 180, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+// Same tilt ("up": how far the top edge points up) and twist (roll around the long axis) as the Wheel uses
+function angles(a, b, g) {
+  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D), cG = Math.cos(g * D), sG = Math.sin(g * D);
+  const Y = [-cB * sA, cA * cB, sB];
+  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
+  const elev = Math.asin(clamp(Y[2], -1, 1)) / D;
+  const u = [-sB * Y[0], -sB * Y[1], 1 - sB * Y[2]];
+  const r = [Y[1] * u[2] - Y[2] * u[1], Y[2] * u[0] - Y[0] * u[2], Y[0] * u[1] - Y[1] * u[0]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  return {elev, roll: Math.atan2(dot(Z, r), dot(Z, u)) / D};
+}
+
+/* ===== The script: very simple steps. o: octave (-1 low, 0 middle, 1 high), a: accidental (-1 flat, 0, 1 sharp), n: note ===== */
+const P = s => s.trim().split(/\s+/).map(w => ({o: {L: -1, M: 0, H: 1}[w[0]], a: w[1] === '#' ? 1 : w[1] === 'b' ? -1 : 0, n: w.slice(-1)}));
+const SCRIPT = [
+  // 1. Octaves only
+  ...P('M.C H.C M.C L.C M.C H.C L.C H.C M.C L.C M.C'),
+  // 2. Sharps and flats, middle octave
+  ...P('M.E M#E M.E MbE M#E MbE M.E'),
+  // 3. Both together
+  ...P('H#G M.G LbG H.G M#G L.G L#G MbG HbG M.G'),
+  // 4. Moving notes, a little of everything
+  ...P('M.C M.E H.G H.C M#F LbB L.A M.D H#D M.C'),
+];
+const ONAME = {'1': 'HIGH', '0': 'MIDDLE', '-1': 'LOW'}, ANAME = {'1': '♯', '0': '', '-1': '♭'};
+const RAYS = {C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6};
+const ARROW = ['↑', '↗', '→', '↘', '↙', '←', '↖'];   // C at the top, clockwise, like the Wheel
+const SEMI = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
+const label = s => `${ONAME[s.o]}${s.a ? ' ' + ANAME[s.a] : ''} · ${s.n}`;
+
+/* ===== Motion ===== */
+let recording = false, t0 = 0, rows = [], cur = null, gyro = [0, 0, 0], n = 0, rate = 0, src = null, step = -1, touch = null;
+setInterval(() => { rate = n; n = 0; }, 1000);
+addEventListener('devicemotion', e => { const r = e.rotationRate; if (r) gyro = [r.alpha || 0, r.beta || 0, r.gamma || 0]; });
+function onOrient(e) {
+  if (e.beta == null) return;
+  if (!src) src = e.type;
+  if (e.type !== src) return;
+  n++;
+  cur = {a: e.alpha || 0, b: e.beta, g: e.gamma || 0, ...angles(e.alpha || 0, e.beta, e.gamma || 0)};
+  if (recording && step >= 0) rows.push([Math.round(performance.now() - t0), cur.a, cur.b, cur.g, cur.elev, cur.roll, gyro[0], gyro[1], gyro[2], step, touch ? touch.dx : '', touch ? touch.dy : '']);
+}
+addEventListener('deviceorientation', onOrient);
+addEventListener('deviceorientationabsolute', onOrient);
+const askMotion = () => {
+  const p = [];
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) p.push(DeviceOrientationEvent.requestPermission().catch(() => {}));
+  if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) p.push(DeviceMotionEvent.requestPermission().catch(() => {}));
+  return Promise.all(p);
+};
+setInterval(() => {
+  $('live').textContent = cur ? `up ${cur.elev.toFixed(0)}°  twist ${cur.roll.toFixed(0)}°  turn ${cur.a.toFixed(0)}°  · ${rate}/s` : 'motion: none yet';
+}, 150);
+
+/* ===== Thumb: where it is, from where it pressed (like the Wheel's middle) ===== */
+const stage = $('stage');
+stage.addEventListener('pointerdown', e => { e.preventDefault(); touch = {id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0}; });
+stage.addEventListener('pointermove', e => { if (touch && e.pointerId === touch.id) { touch.dx = Math.round(e.clientX - touch.x); touch.dy = Math.round(e.clientY - touch.y); } });
+const lift = e => { if (touch && e.pointerId === touch.id) touch = null; };
+stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift);
+['touchstart', 'touchmove', 'touchend'].forEach(t => stage.addEventListener(t, e => e.preventDefault(), {passive: false}));
+
+/* ===== A soft tone for each prompt, so it feels like playing ===== */
+let ac = null;
+function tone(s) {
+  if (!ac) return;
+  const f = 440 * Math.pow(2, (12 * (5 + s.o) + SEMI[s.n] + s.a - 69) / 12), t = ac.currentTime;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.55);
+}
+
+/* ===== Running the game ===== */
+let timer = null, pace = 2000;
+function show(i) {
+  step = i;
+  const s = SCRIPT[i], nx = SCRIPT[i + 1];
+  $('oct').textContent = ONAME[s.o]; $('oct').className = ONAME[s.o].toLowerCase();
+  $('acc').textContent = ANAME[s.a] || ' ';
+  $('note').textContent = `${s.n}  ${ARROW[RAYS[s.n]]}`;
+  $('next').textContent = nx ? 'next: ' + label(nx) : 'last one';
+  $('cnt').textContent = `${i + 1} / ${SCRIPT.length}`;
+  const bar = $('bar'); bar.style.transition = 'none'; bar.style.width = '0'; void bar.offsetWidth;
+  bar.style.transition = `width ${pace}ms linear`; bar.style.width = '100%';
+  tone(s);
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+async function start() {
+  await askMotion();
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  pace = +$('pace').value;
+  $('intro').hidden = $('go').hidden = $('paceRow').hidden = $('out').hidden = true; $('msg').textContent = '';
+  $('stage').hidden = false; $('stopRow').hidden = false;
+  rows = []; step = -1;
+  // 3, 2, 1, then the first prompt
+  $('oct').className = ''; $('acc').textContent = ' '; $('next').textContent = 'first: ' + label(SCRIPT[0]); $('cnt').textContent = '';
+  for (const c of ['3', '2', '1']) { $('oct').textContent = c; $('note').textContent = 'get ready'; await new Promise(r => setTimeout(r, 700)); }
+  t0 = performance.now(); recording = true;
+  let i = 0; show(0);
+  timer = setInterval(() => { i++; if (i >= SCRIPT.length) finish(); else show(i); }, pace);
+}
+function finish() {
+  clearInterval(timer); timer = null; recording = false; step = -1;
+  $('stage').hidden = $('stopRow').hidden = true;
+  $('go').hidden = true; $('out').hidden = false;
+  summary();
+}
+$('go').addEventListener('click', start);
+$('stop').addEventListener('click', finish);
+$('again').addEventListener('click', () => { $('out').hidden = true; $('intro').hidden = $('go').hidden = $('paceRow').hidden = false; });
+
+/* ===== Results ===== */
+const f1 = v => Math.round(v * 10) / 10;
+function csv() {
+  const head = `# Wheel motion recording ${new Date().toISOString()} · pace ${pace} ms per prompt · ${navigator.userAgent.replace(/[\r\n]/g, ' ')}\n`
+    + '# t=ms from first prompt; alpha/beta/gamma=raw orientation; up/twist=Wheel tilt and twist (deg); ga/gb/gg=rotation speed (deg/s)\n'
+    + '# step=prompt number; oct/acc/note=the prompt shown; tx/ty=thumb offset from where it pressed (px), blank when lifted\n'
+    + 't,alpha,beta,gamma,up,twist,ga,gb,gg,step,oct,acc,note,tx,ty\n';
+  return head + rows.map(r => {
+    const s = SCRIPT[r[9]];
+    return [r[0], ...r.slice(1, 9).map(f1), r[9], s.o, s.a, s.n, r[10], r[11]].join(',');
+  }).join('\n') + '\n';
+}
+function summary() {
+  // Settled position: the second half of each prompt
+  const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
+  const grp = {};
+  for (const r of rows) {
+    const s = SCRIPT[r[9]], into = r[0] - r[9] * pace;
+    if (into < pace / 2) continue;
+    for (const k of ['oct ' + ONAME[s.o], 'acc ' + (ANAME[s.a] || '♮')]) (grp[k] = grp[k] || []).push(r);
+  }
+  let out = `${rows.length} samples, ${rows.length ? Math.min(SCRIPT.length, rows[rows.length - 1][9] + 1) : 0} of ${SCRIPT.length} prompts\nSettled (second half of each prompt), median:\n`;
+  for (const k of ['oct HIGH', 'oct MIDDLE', 'oct LOW', 'acc ♯', 'acc ♮', 'acc ♭']) if (grp[k])
+    out += `${k.slice(4).padEnd(7)} up ${med(grp[k].map(r => r[4])).toFixed(0).padStart(4)}°  twist ${med(grp[k].map(r => r[5])).toFixed(0).padStart(4)}°\n`;
+  if (!rows.length) out += 'No motion was recorded. Does this phone have motion sensors, and was motion access allowed?';
+  else out += '\nNow tap Share file (or Copy text) and send it to Claude.';
+  $('sum').textContent = out;
+}
+const fileName = () => `wheel-motion-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+$('share').addEventListener('click', async () => {
+  const text = csv();
+  try {
+    const file = new File([text], fileName(), {type: 'text/csv'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'Wheel motion'}); return; }
+    if (navigator.share) { await navigator.share({title: 'Wheel motion', text}); return; }
+    $('msg').textContent = 'Sharing isn\'t available here. Use Copy text or Download.';
+  } catch (e) { if (e.name !== 'AbortError') $('msg').textContent = 'Share failed: ' + e.message; }
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(csv()); $('msg').textContent = 'Copied. Paste it into the chat.'; }
+  catch (e) { $('msg').textContent = 'Copy failed. Try Share file or Download.'; }
+});
+$('dl').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv()], {type: 'text/csv'})); a.download = fileName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+}
+</script>
