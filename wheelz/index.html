@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v7</title>
+<title>Wheelz 1 v8</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -90,7 +90,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Slide</dt><dd>Slide your right thumb up or down while it's down to bend the note toward sharp or flat.</dd>
       <dt>Restrike</dt><dd>With the Restrike button on, moving your right thumb after a strike strikes again where it is now, judged like a new tap (and with whatever you're aiming at now). Off, moving it bends the note.</dd>
       <dt>Shake</dt><dd>Shake the phone for vibrato: the harder the shake, the deeper. The Vibrato button turns it off.</dd>
-      <dt>Tilt</dt><dd>Tip the top edge up (phone more upright) for an octave up, down (phone flatter) for an octave down. With Snap on, each tilt steps an octave and stays.</dd>
+      <dt>Tilt</dt><dd>Tip the phone forward for an octave down, back toward you for an octave up. With Snap on, each tilt steps an octave and stays.</dd>
     </dl>
     <p>However you hold the phone when you tap Start becomes "level". Slow drift moves level along with you; Level resets it.</p>
     <p id="sMsg"></p>
@@ -129,7 +129,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 7;
+const VERSION = 8;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -244,9 +244,10 @@ function feed(a) {
   if (!O.got && a.elev !== undefined) { O.got = true; hudMode(); }
   // Rotation lock on: notice which way round the phone is held, and turn the stage to match (not mid-play)
   if (V.fake && !touching() && a.xz !== undefined && Math.abs(a.xz) > 0.45) { const r = a.xz > 0 ? 90 : -90; if (r !== V.rot) { V.rot = r; resize(); } }
-  M.tl = O.elev - S.tiltZero;
-  const dn = clamp(S.tiltZero - 2, 6, S.tilt);   // never ask for a tilt flatter than about flat
-  M.ov = M.tl >= 0 ? M.tl / S.tilt : M.tl / dn;
+  // Tipping forward = octave down, tipping back = octave up (the user's own sense of direction)
+  M.tl = S.tiltZero - O.elev;
+  const flat = clamp(S.tiltZero - 2, 6, S.tilt);   // the flatter way never asks for a tilt past about flat
+  M.ov = M.tl >= 0 ? M.tl / flat : M.tl / S.tilt;
   const oct = zone(M.ov, M.oct, -1, 1, TILT_HYST / S.tilt);
   if (oct !== M.oct) { snapStep(oct); M.oct = oct; }
 }
