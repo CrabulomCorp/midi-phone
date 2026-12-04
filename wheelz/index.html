@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v4</title>
+<title>Wheelz 1 v5</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,6 +65,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
   <h1>WHEELZ¹<small id="ver"></small></h1>
   <div class="oct"><button id="oDn" aria-label="Octave down">−</button><b id="oVal"></b><button id="oUp" aria-label="Octave up">+</button></div>
   <select class="chip" id="cSound" aria-label="Sound"><option value="s_trumpet">Trumpet</option><option value="s_flute">Flute</option><option value="s_violin">Violin</option><option value="s_sax">Sax</option><option value="synth">Synth</option><option value="trumpet">Synth brass</option><option value="off">Sound off</option></select>
+  <button class="chip" id="cVib" title="Shake the phone for vibrato">Vibrato</button>
   <button class="chip" id="cSnap" title="A tilt into the next octave stays there until you tilt back">Snap</button>
   <button class="chip" id="cLevel" title="Take how you hold the phone now as level">Level</button>
   <button class="chip" id="cSet" aria-label="Settings">⚙</button>
@@ -86,6 +87,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Right thumb</dt><dd>Tap anywhere on the right to play the note you're aiming at. It rings until you lift.</dd>
       <dt>Sharp / flat</dt><dd>Tap at your home spot for natural, a bit above it for sharp, a bit below for flat. Home slowly follows where your natural taps land.</dd>
       <dt>Drag</dt><dd>Drag your right thumb while it's down to move home to where it is now. If you've tilted into a new octave since the tap, the drag also plays the note again in that octave.</dd>
+      <dt>Shake</dt><dd>Shake the phone for vibrato: the harder the shake, the deeper. The Vibrato button turns it off.</dd>
       <dt>Tilt</dt><dd>Tip the top edge up (phone more upright) for an octave up, down (phone flatter) for an octave down. With Snap on, each tilt steps an octave and stays.</dd>
     </dl>
     <p>However you hold the phone when you tap Start becomes "level". Slow drift moves level along with you; Level resets it.</p>
@@ -121,7 +123,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 4;
+const VERSION = 5;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -150,10 +152,11 @@ $('upd').addEventListener('click', () => location.replace(location.pathname + '?
 // snap/snapRange: as in Wheel 3. zone: half the natural band's height, as a share of screen height.
 // homeY: the home spot's height on the right side (share of screen height). home: how far home moves toward each natural tap.
 // split: share of the width that belongs to the wheel.
-const DEF = {oct: 4, sound: 's_trumpet', tilt: 8, drift: 10, snap: 0, snapRange: 3, zone: 0.11, homeY: 0.55, home: 0.8, split: 0.5, rest: 0.13, vol: 1, midiOut: 'auto', ch: 1, tiltZero: 45};
+const DEF = {oct: 4, sound: 's_trumpet', tilt: 8, drift: 10, snap: 0, snapRange: 3, zone: 0.11, homeY: 0.55, home: 0.8, split: 0.5, rest: 0.13, vol: 1, vib: 1, midiOut: 'auto', ch: 1, tiltZero: 45};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheelz1') || '{}')); } catch (e) {}
-const TUNED = ['tilt', 'drift', 'snap', 'snapRange', 'zone', 'home', 'split', 'rest', 'vol'];   // the settings "Return to defaults" puts back
+const TUNED = ['tilt', 'drift', 'snap', 'snapRange', 'zone', 'home', 'split', 'rest', 'vol', 'vib'];   // the settings "Return to defaults" puts back
+if (S.vib == null) S.vib = DEF.vib;
 if (!S.v4) { S.v4 = 1; S.v3 = 1; for (const k of TUNED) S[k] = DEF[k]; delete S.mode; delete S.slide; }   // once: start on the user's chosen settings
 const save = () => { try { localStorage.setItem('wheelz1', JSON.stringify(S)); } catch (e) {} };
 const TILT_HYST = 4, RAY_HYST = 5;
@@ -264,7 +267,29 @@ function onOrient(e) {
 addEventListener('deviceorientation', onOrient);
 addEventListener('deviceorientationabsolute', onOrient);
 const needsPerm = !!(window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission);
-const askMotion = () => needsPerm ? DeviceOrientationEvent.requestPermission().catch(() => {}) : Promise.resolve();
+const askMotion = () => Promise.all([
+  needsPerm ? DeviceOrientationEvent.requestPermission().catch(() => {}) : 0,
+  window.DeviceMotionEvent && DeviceMotionEvent.requestPermission ? DeviceMotionEvent.requestPermission().catch(() => {}) : 0]);
+
+/* ===== Shake for vibrato: how hard the phone is shaking sets how deep the vibrato is ===== */
+const SH = {e: 0, g: null, t: 0};
+addEventListener('devicemotion', ev => {
+  const now = performance.now(), dt = clamp((now - SH.t) / 1000, 0.005, 0.1); SH.t = now;
+  let a = ev.acceleration, m;
+  if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
+  else if ((a = ev.accelerationIncludingGravity) && a.x != null) {
+    // No gravity-free reading: take away a slow-moving average so only the shake is left
+    if (!SH.g) SH.g = [a.x, a.y, a.z];
+    const k = Math.min(1, dt / 0.25); SH.g = SH.g.map((g, i) => g + ([a.x, a.y, a.z][i] - g) * k);
+    m = Math.hypot(a.x - SH.g[0], a.y - SH.g[1], a.z - SH.g[2]);
+  } else return;
+  SH.e += (m - SH.e) * Math.min(1, dt / (m > SH.e ? 0.08 : 0.3));   // quick to start, slower to fade
+  vibDepth();
+});
+// Below about 1.2 m/s² (holding still, tapping) there's none; a firm shake gives up to about a third of a half step
+const vibCents = () => S.vib ? clamp((SH.e - 1.2) / 5, 0, 1) * 35 : 0;
+let vibG = null;
+function vibDepth() { if (vibG) vibG.gain.setTargetAtTime(vibCents(), ac.currentTime, 0.05); }
 function setLevel() { if (!O.got) return; S.tiltZero = clamp(O.elev, 5, 85); DR.ax.fast = false; DR.ax.took = 0; save(); M.oct = 0; M.snap = 0; feed({}); }
 
 /* ===== Tilt meter. With no motion sensors it becomes a tap switch. ===== */
@@ -303,6 +328,8 @@ function buildEngine() {
   bus.connect(shelf); shelf.connect(comp); shelf.connect(wet); wet.connect(conv); conv.connect(comp);
   o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(bus); comp.connect(outG); outG.connect(ac.destination);
   [o, o2, lfo].forEach(x => x.start());
+  const vl = ac.createOscillator(); vl.frequency.value = 5.6; vibG = ac.createGain(); vibG.gain.value = 0;
+  vl.connect(vibG); vibG.connect(o.detune); vibG.connect(o2.detune); vl.start();
   P = {o, o2, g2, f, g, lg, n: 60};
 }
 function voiceType(t) {
@@ -378,7 +405,7 @@ function sampleStrike(n) {
   s.loop = true; s.loopStart = buf.loopA; s.loopEnd = buf.loopB;
   const lvl = SAMPLED[S.sound].gain * 0.5 * Math.pow(0.85, Math.max(0, n - 74) / 12);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + 0.008);
-  s.connect(g); g.connect(bus); s.start(t);
+  s.connect(g); g.connect(bus); if (s.detune) vibG.connect(s.detune); s.start(t);
   sv = {src: s, g, rate};
   return true;
 }
@@ -512,12 +539,15 @@ $('cSnap').addEventListener('click', () => setSnap(!S.snap));
 $('sSnap').addEventListener('change', e => setSnap(+e.target.value));
 $('sSnapRange').addEventListener('change', e => { S.snapRange = +e.target.value; M.snap = clamp(M.snap, -snapMax(), snapMax()); save(); });
 snapUI();
+function vibUI() { const b = $('cVib'); b.classList.toggle('on', !!S.vib); b.textContent = 'Vibrato ' + (S.vib ? 'on' : 'off'); }
+$('cVib').addEventListener('click', () => { S.vib = S.vib ? 0 : 1; save(); vibUI(); vibDepth(); });
+vibUI();
 $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
 $('bZero').addEventListener('click', setLevel);
 $('bHome').addEventListener('click', () => { S.homeY = DEF.homeY; save(); });
 $('bDef').addEventListener('click', () => {
   for (const k of TUNED) S[k] = DEF[k];
-  S.homeY = DEF.homeY; M.snap = 0; save(); setUI(); snapUI(); layout(); if (outG) outG.gain.setTargetAtTime(S.vol, ac.currentTime, 0.02);
+  S.homeY = DEF.homeY; M.snap = 0; save(); setUI(); snapUI(); vibUI(); vibDepth(); layout(); if (outG) outG.gain.setTargetAtTime(S.vol, ac.currentTime, 0.02);
 });
 $('cSet').addEventListener('click', () => { setUI(); $('sheet').hidden = false; });
 $('bDone').addEventListener('click', () => { $('sheet').hidden = true; });
@@ -646,6 +676,6 @@ function draw() {
 requestAnimationFrame(frame);
 
 // Testing hook
-window.__wheelz = {S, M, O, V, feed, geo, aim: () => aim, strikeP: () => strikeP, sounding: () => sounding_n, sv: () => sv, banks, ac: () => ac};
+window.__wheelz = {S, M, O, V, feed, geo, aim: () => aim, strikeP: () => strikeP, sounding: () => sounding_n, SH, vibCents, vibG: () => vibG, sv: () => sv, banks, ac: () => ac};
 }
 </script>
