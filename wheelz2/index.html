@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 2 v1</title>
+<title>Wheelz 2 v2</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -126,7 +126,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 1;
+const VERSION = 2;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -155,13 +155,14 @@ $('upd').addEventListener('click', () => location.replace(location.pathname + '?
 // snap/snapRange: as in Wheel 3. zone: half the natural band's height, as a share of screen height.
 // homeY: the home spot's height on the right side (share of screen height). home: how far home moves toward each natural tap.
 // slide: bend = smooth pitch bend, step = slur in half steps, off. split: share of the width that belongs to the wheel.
-const DEF = {oct: 4, sound: 's_trumpet', tilt: 15, drift: 0, snap: 0, snapRange: 3, zone: 0.16, homeY: 0.55, home: 0.05, mode: 'spot', big: 0.2, fresh: 2.5, slide: 'bend', split: 0.53, rest: 0.16, vol: 1, re: 1, vib: 1, midiOut: 'auto', ch: 1, tiltZero: 45};
+const DEF = {oct: 4, sound: 's_trumpet', tilt: 15, drift: 0, snap: 0, snapRange: 3, zone: 0.16, homeY: 0.55, home: 0, mode: 'spot', big: 0.2, fresh: 2.5, slide: 'bend', split: 0.53, rest: 0.16, vol: 1, re: 1, vib: 1, midiOut: 'auto', ch: 1, tiltZero: 45};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheelz2') || '{}')); } catch (e) {}
 // The settings "Return to defaults" puts back
 const TUNED = ['tilt', 'drift', 'snap', 'snapRange', 'zone', 'home', 'mode', 'big', 'fresh', 'slide', 'split', 'rest', 'vol', 're', 'vib'];
 for (const k of ['re', 'vib']) if (S[k] == null) S[k] = DEF[k];
 S.mode = 'spot';   // Wheelz 2 always judges sharp / flat against home
+if (!S.d2) { S.d2 = 1; for (const k of TUNED) S[k] = DEF[k]; S.mode = 'spot'; }   // once: start on the user's chosen settings
 const save = () => { try { localStorage.setItem('wheelz2', JSON.stringify(S)); } catch (e) {} };
 const TILT_HYST = 4, RAY_HYST = 5;
 
