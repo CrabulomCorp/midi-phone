@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 2 v5</title>
+<title>Wheelz 2 v6</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -126,7 +126,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 5;
+const VERSION = 6;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -491,9 +491,7 @@ function stepAcc(y) {
 }
 function rayAt(x, y) {
   const dx = x - geo.cx, dy = y - geo.cy, r = Math.hypot(dx, dy);
-  // A short swipe is enough to pick a note: about 3 mm, however big the rest circle is drawn
-  const pick = Math.min(geo.r0, 0.05 * V.H);
-  if (r < pick * (ray >= 0 ? 0.85 : 1)) return -1;
+  if (r < geo.r0 * (ray >= 0 ? 0.85 : 1)) return -1;
   const a = ((Math.atan2(dy, dx) / D) + 90 + 360) % 360;
   if (ray >= 0) { const off = Math.abs(wrap(a - ray * SPAN)); if (off < SPAN / 2 + RAY_HYST) return ray; }
   return Math.floor((a + SPAN / 2) / SPAN) % RAYS.length;
@@ -505,7 +503,7 @@ pad.addEventListener('pointerdown', e => {
   if (ac.state !== 'running') ac.resume();
   const p = toV(e);
   if (p.x < geo.sx) {
-    // One thumb on the wheel. A new press always takes over: if an old one is still "down", the phone lost its lift.
+    if (wheelP) return;                                     // one thumb on the wheel
     wheelP = {id: e.pointerId, x: p.x, y: p.y, ox: p.x, oy: p.y};
     layout(); ray = -1;
   } else {
@@ -560,10 +558,6 @@ const lift = e => {
   else if (strikeP && e.pointerId === strikeP.id) { strikeP = null; REF.t = performance.now(); release(); }
 };
 pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
-addEventListener('pointerup', lift); addEventListener('pointercancel', lift);   // lifts that land outside the pad too
-// Safety net: when no finger at all is on the glass, nothing can still be held down
-const allUp = e => { if (e.touches.length) return; clearTimeout(reT); if (wheelP) { wheelP = null; ray = -1; layout(); } if (strikeP) { strikeP = null; REF.t = performance.now(); release(); } };
-addEventListener('touchend', allUp); addEventListener('touchcancel', allUp);
 ['touchstart', 'touchmove', 'touchend'].forEach(t => pad.addEventListener(t, e => e.preventDefault(), {passive: false}));
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('selectstart', e => { if (!e.target.closest || !e.target.closest('input,select')) e.preventDefault(); });
