@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v11</title>
+<title>Wheelz 1 v12</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -129,7 +129,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 11;
+const VERSION = 12;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -514,6 +514,13 @@ pad.addEventListener('pointerdown', e => {
   $('upd').hidden = true;
 });
 // A strike at point p: where it lands decides sharp / flat
+// The note a tap at height y would play now, with 5px of stickiness at the band edges so a thumb resting on an edge doesn't flutter
+function moveNote(y) {
+  let acc;
+  if (S.mode === 'step') acc = stepAcc(y);
+  else { const d = homeY() - y, c = strikeP.acc, e = zh(), h = 5; acc = d > e - (c > 0 ? h : 0) ? 1 : d < -e + (c < 0 ? h : 0) ? -1 : 0; }
+  return aimNote(acc);
+}
 function hit(id, p) {
     let acc;
     if (S.mode === 'step') { acc = stepAcc(p.y); Object.assign(REF, {y: p.y, acc, t: performance.now(), has: true}); }
@@ -535,12 +542,14 @@ pad.addEventListener('pointermove', e => {
   } else if (strikeP && e.pointerId === strikeP.id) {
     strikeP.x = p.x; strikeP.y = p.y;
     // Restrike on: once the thumb has moved far enough from where it last struck, strike again right here
-    // Restrike on: each time the thumb moves and then stops, strike again where it stopped (judged like a new tap)
+    // Restrike on. If a tap here would play a different note (you slid into sharp or flat, or tilted to a new
+    // octave, or aimed somewhere new), strike it right away: a slur. Otherwise, each drag-then-stop restrikes the same note.
     if (S.re) {
       clearTimeout(reT);
+      if (moveNote(p.y) !== strikeP.n) { hit(strikeP.id, p); return; }
       if (Math.hypot(p.x - strikeP.x0, p.y - strikeP.y0) >= 8) {
         const sp = strikeP;
-        reT = setTimeout(() => { if (strikeP === sp) hit(sp.id, {x: sp.x, y: sp.y}); }, 70);
+        reT = setTimeout(() => { if (strikeP === sp) hit(sp.id, {x: sp.x, y: sp.y}); }, 30);
       }
       return;
     }
