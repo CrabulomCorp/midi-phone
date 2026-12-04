@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v9</title>
+<title>Wheelz 1 v10</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -88,7 +88,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Right thumb</dt><dd>Tap anywhere on the right to play the note you're aiming at. It rings until you lift.</dd>
       <dt>Sharp / flat</dt><dd>Each tap is judged from your last one. Tap in the same spot to keep the same sharp, natural or flat. Step up to go one sharper, step down to go one flatter, take a big step to jump two (sharp straight to flat). Your first tap after a pause is natural, wherever it lands.</dd>
       <dt>Slide</dt><dd>Slide your right thumb up or down while it's down to bend the note toward sharp or flat.</dd>
-      <dt>Restrike</dt><dd>With the Restrike button on, moving your right thumb after a strike strikes again where it is now, judged like a new tap (and with whatever you're aiming at now). Off, moving it bends the note.</dd>
+      <dt>Restrike</dt><dd>With the Restrike button on, each time you drag your right thumb and stop, it strikes again where it stopped, judged like a new tap (and with whatever you're aiming at now). Off, moving it bends the note.</dd>
       <dt>Shake</dt><dd>Shake the phone for vibrato: the harder the shake, the deeper. The Vibrato button turns it off.</dd>
       <dt>Tilt</dt><dd>Tip the top edge down (away from you) for an octave down, up (toward you) for an octave up. Works smoothly from flat to upright. With Snap on, each tilt steps an octave and stays.</dd>
     </dl>
@@ -111,7 +111,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <label class="set" id="lFresh">Fresh start<input type="range" id="sFresh" min="0" max="8" step="0.5"><b id="vFresh"></b></label>
       <label class="set" id="lHome">Home follows<input type="range" id="sHome" min="0" max="1" step="0.05"><b id="vHome"></b></label>
       <label class="set">Slide<select id="sSlide"><option value="bend">Bends smoothly</option><option value="step">Slurs in half steps</option><option value="off">Does nothing</option></select></label>
-      <label class="set">Wheel side<input type="range" id="sSplit" min="0.35" max="0.65" step="0.01"><b id="vSplit"></b></label>
+      <label class="set">Wheel side<input type="range" id="sSplit" min="0.3" max="0.8" step="0.01"><b id="vSplit"></b></label>
       <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.3" step="0.01"><b id="vRest"></b></label>
       <label class="set">Volume<input type="range" id="sVol" min="0" max="1" step="0.01"><b id="vVol"></b></label>
       <label class="set">MIDI out<select id="sMidi"><option value="">None</option></select></label>
@@ -129,7 +129,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 9;
+const VERSION = 10;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -176,22 +176,28 @@ const ACC = {'-1': '♭', '0': '', '1': '♯'};
 /* ===== The landscape stage =====
    If the browser is showing the page upright (say the phone's rotation lock is on), turn the stage sideways in
    software so it still reads like a controller. rot = +90: phone's top edge to your left; -90: to your right. */
-const V = {W: 0, H: 0, fake: false, rot: 90};
+// up: which way round the phone is held, as the angle of the user's "up" from the phone's own top edge (±90 sideways).
+// Before Start it follows the phone; at Start it's locked, and from then on the stage is turned in software to
+// undo any rotation the phone does on its own, so tilting steeply never flips the screen.
+const V = {W: 0, H: 0, rot: 90, up: 0, r: 0, locked: false};
+const osAngle = () => wrap(screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : +(window.orientation || 0));
 function applyFrame() {
-  const iw = innerWidth, ih = innerHeight, st = $('stage').style;
-  V.fake = ih > iw;
-  V.W = V.fake ? ih : iw; V.H = V.fake ? iw : ih;
+  const iw = innerWidth, ih = innerHeight, st = $('stage').style, a = osAngle();
+  if (!V.locked) V.up = ih > iw ? V.rot : a;   // upright page: turn it sideways (V.rot comes from gravity)
+  V.r = wrap(V.up - a);
+  const side = Math.abs(V.r) === 90;
+  V.W = side ? ih : iw; V.H = side ? iw : ih;
   st.width = V.W + 'px'; st.height = V.H + 'px';
-  st.transform = !V.fake ? '' : V.rot > 0 ? `translateX(${iw}px) rotate(90deg)` : `translateY(${ih}px) rotate(-90deg)`;
-  // Safe areas follow the turn: what the browser calls top is the stage's left (or right)
+  st.transform = V.r === 90 ? `translateX(${iw}px) rotate(90deg)` : V.r === -90 ? `translateY(${ih}px) rotate(-90deg)` : Math.abs(V.r) === 180 ? `translate(${iw}px,${ih}px) rotate(180deg)` : '';
+  // Safe areas follow the turn
   const css = getComputedStyle(document.documentElement), e = k => css.getPropertyValue('--e' + k) || '0px';
-  const map = !V.fake ? {t: 't', r: 'r', b: 'b', l: 'l'} : V.rot > 0 ? {t: 'r', r: 'b', b: 'l', l: 't'} : {t: 'l', r: 't', b: 'r', l: 'b'};
+  const map = V.r === 90 ? {t: 'r', r: 'b', b: 'l', l: 't'} : V.r === -90 ? {t: 'l', r: 't', b: 'r', l: 'b'} : Math.abs(V.r) === 180 ? {t: 'b', r: 'l', b: 't', l: 'r'} : {t: 't', r: 'r', b: 'b', l: 'l'};
   for (const [k, from] of Object.entries(map)) st.setProperty('--s' + k, e(from));
 }
 // Screen point -> stage point
 function toV(e) {
-  if (!V.fake) return {x: e.clientX, y: e.clientY};
-  return V.rot > 0 ? {x: e.clientY, y: innerWidth - e.clientX} : {x: innerHeight - e.clientY, y: e.clientX};
+  const x = e.clientX, y = e.clientY;
+  return V.r === 90 ? {x: y, y: innerWidth - x} : V.r === -90 ? {x: innerHeight - y, y: x} : Math.abs(V.r) === 180 ? {x: innerWidth - x, y: innerHeight - y} : {x, y};
 }
 
 /* ===== Motion: tilt = how far the screen leans back from flat (0 flat on a table, 90 upright).
@@ -212,11 +218,7 @@ function fromQuat(q) {
   return fromAxes(X, Y, Z);
 }
 // Which way is "up" on the screen right now, as an angle from the phone's own top edge (landscape: ±90)
-function screenAngle() {
-  if (V.fake) return V.rot;
-  let a = screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : +(window.orientation || 0);
-  return wrap(a);
-}
+const screenAngle = () => V.up;
 // Tilt = pitch of the screen's up direction around its left-right axis: 0 flat, 90 upright, negative past flat.
 // Signed and smooth through flat, so holding the phone level doesn't fold back and forth.
 function fromAxes(X, Y, Z) {
@@ -256,7 +258,7 @@ function feed(a) {
   Object.assign(O, a);
   if (!O.got && a.elev !== undefined) { O.got = true; hudMode(); }
   // Rotation lock on: notice which way round the phone is held, and turn the stage to match (not mid-play)
-  if (V.fake && !touching() && a.xz !== undefined && Math.abs(a.xz) > 0.6 && a.zz < 0.6)   // only when clearly stood up, never from tipping near flat
+  if (!V.locked && innerHeight > innerWidth && a.xz !== undefined && Math.abs(a.xz) > 0.6 && a.zz < 0.6)   // only when clearly stood up, never from tipping near flat
     { const r = a.xz > 0 ? 90 : -90; if (r !== V.rot) { V.rot = r; resize(); } }
   // Top edge up = octave up, top edge down (tipping forward) = octave down
   M.tl = O.elev - S.tiltZero;   // top edge up = octave up, top edge down = octave down
@@ -318,7 +320,7 @@ let manual = false;
 function hudMode() { manual = started && !O.got; $('hud').classList.toggle('manual', manual); }
 $('mTl').addEventListener('pointerdown', e => {
   if (!manual) return; e.preventDefault();
-  const b = $('mTl').getBoundingClientRect(), p = V.fake ? (V.rot > 0 ? (e.clientY - b.top) / b.height : (b.bottom - e.clientY) / b.height) : (e.clientX - b.left) / b.width;
+  const q = toV(e), w = $('mTl').offsetWidth, p = (q.x - (V.W - w) / 2) / w;   // the meter is centred on the stage
   const z = Math.floor(clamp(p, 0, 0.999) * 3) - 1; snapStep(z); M.oct = z;
 });
 function hudDraw() {
@@ -533,7 +535,15 @@ pad.addEventListener('pointermove', e => {
   } else if (strikeP && e.pointerId === strikeP.id) {
     strikeP.x = p.x; strikeP.y = p.y;
     // Restrike on: once the thumb has moved far enough from where it last struck, strike again right here
-    if (S.re) { if (Math.hypot(p.x - strikeP.x0, p.y - strikeP.y0) > Math.max(2 * zh(), 0.05 * V.H)) hit(strikeP.id, p); return; }
+    // Restrike on: each time the thumb moves and then stops, strike again where it stopped (judged like a new tap)
+    if (S.re) {
+      clearTimeout(reT);
+      if (Math.hypot(p.x - strikeP.x0, p.y - strikeP.y0) >= 8) {
+        const sp = strikeP;
+        reT = setTimeout(() => { if (strikeP === sp) hit(sp.id, {x: sp.x, y: sp.y}); }, 70);
+      }
+      return;
+    }
     if (S.slide === 'off') return;
     const step = 0.16 * V.H, dz = 6, dy = strikeP.y0 - p.y;   // up = sharper
     let b = Math.sign(dy) * Math.max(0, Math.abs(dy) - dz) / (step - dz);
@@ -541,7 +551,9 @@ pad.addEventListener('pointermove', e => {
     if (b !== strikeP.b) { strikeP.b = b; bend(b); }
   }
 });
+let reT = 0;
 const lift = e => {
+  clearTimeout(reT);
   if (wheelP && e.pointerId === wheelP.id) { wheelP = null; ray = -1; layout(); }
   else if (strikeP && e.pointerId === strikeP.id) { strikeP = null; REF.t = performance.now(); release(); }
 };
@@ -606,7 +618,7 @@ setInterval(() => {
   const name = src === 'sensor' ? 'gyro sensor' : src ? 'orientation events' : 'none (the octave bar is a switch)';
   $('sDbg').textContent = `motion: ${name} · ${rate}/s` + (apiErr ? ` · sensor API: ${apiErr}` : '')
     + (O.got ? ` · lean ${Math.round(O.elev)}° (level ${Math.round(S.tiltZero)}°) · speed ${Math.round(DR.ax.spd)}°/s · octave ${shift() > 0 ? '+' : ''}${shift()}` : '')
-    + (V.fake ? ` · turned in software (${V.rot > 0 ? 'top left' : 'top right'})` : '')
+    + (V.r ? ` · turned ${V.r}° in software` : '')
     + (ac ? ` · audio delay ${Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000)} ms` : '');
 }, 250);
 
@@ -617,10 +629,11 @@ $('bGo').addEventListener('click', async () => {
   const perms = askMotion();
   try { buildEngine(); ac.resume(); loadBank(S.sound); } catch (e) { $('sMsg').textContent = 'Audio could not start: ' + e.message; return; }
   startSensorApi();
-  try { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen({navigationUI: 'hide'}).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}), () => {}); } catch (e) {}
+  try { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen({navigationUI: 'hide'}).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock(screen.orientation.type).catch(() => {}), () => {}); } catch (e) {}
   keepAwake();
   await perms;
   $('start').hidden = true; started = true;
+  V.locked = true; resize();   // from here on, the screen never flips
   setTimeout(() => { setLevel(); hudMode(); }, 400);
   setTimeout(hudMode, 1500);
   try { if (navigator.requestMIDIAccess) { midiAcc = await navigator.requestMIDIAccess(); midiAcc.onstatechange = listMidi; listMidi(); } } catch (e) {}
