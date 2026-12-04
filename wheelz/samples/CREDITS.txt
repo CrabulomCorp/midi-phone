@@ -1,0 +1,6 @@
+Instrument recordings in this folder (piano) come from the
+FluidR3_GM soundfont by Frank Wen, as rendered to MP3 by Benjamin Gleitzman in
+midi-js-soundfonts: https://github.com/gleitz/midi-js-soundfonts
+
+Licensed under Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
+Files are named by MIDI note number (one every 3 semitones from 36 = C2 to 96 = C7).
