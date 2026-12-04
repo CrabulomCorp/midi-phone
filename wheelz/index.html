@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v12</title>
+<title>Wheelz 1 v13</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -129,7 +129,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 12;
+const VERSION = 13;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -546,10 +546,15 @@ pad.addEventListener('pointermove', e => {
     // octave, or aimed somewhere new), strike it right away: a slur. Otherwise, each drag-then-stop restrikes the same note.
     if (S.re) {
       clearTimeout(reT);
-      if (moveNote(p.y) !== strikeP.n) { hit(strikeP.id, p); return; }
-      if (Math.hypot(p.x - strikeP.x0, p.y - strikeP.y0) >= 8) {
+      // One strike per slide: if this slide already struck (the note changed mid-slide), its stop just ends it
+      if (moveNote(p.y) !== strikeP.n) { hit(strikeP.id, p); strikeP.slid = true; return; }
+      if (strikeP.slid || Math.hypot(p.x - strikeP.x0, p.y - strikeP.y0) >= 8) {
         const sp = strikeP;
-        reT = setTimeout(() => { if (strikeP === sp) hit(sp.id, {x: sp.x, y: sp.y}); }, 30);
+        reT = setTimeout(() => {
+          if (strikeP !== sp) return;
+          if (sp.slid) { sp.slid = false; sp.x0 = sp.x; sp.y0 = sp.y; }   // the slide is over; the next one can strike again
+          else hit(sp.id, {x: sp.x, y: sp.y});
+        }, 30);
       }
       return;
     }
