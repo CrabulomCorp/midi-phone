@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 2 v3</title>
+<title>Wheelz 2 v4</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -126,7 +126,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 3;
+const VERSION = 4;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -491,9 +491,7 @@ function stepAcc(y) {
 }
 function rayAt(x, y) {
   const dx = x - geo.cx, dy = y - geo.cy, r = Math.hypot(dx, dy);
-  // A short swipe is enough to pick a note: about 3 mm, however big the rest circle is drawn
-  const pick = Math.min(geo.r0, 0.05 * V.H);
-  if (r < pick * (ray >= 0 ? 0.85 : 1)) return -1;
+  if (r < geo.r0 * (ray >= 0 ? 0.85 : 1)) return -1;
   const a = ((Math.atan2(dy, dx) / D) + 90 + 360) % 360;
   if (ray >= 0) { const off = Math.abs(wrap(a - ray * SPAN)); if (off < SPAN / 2 + RAY_HYST) return ray; }
   return Math.floor((a + SPAN / 2) / SPAN) % RAYS.length;
