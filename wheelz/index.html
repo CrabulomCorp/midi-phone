@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v3</title>
+<title>Wheelz 1 v4</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -9,7 +9,7 @@
 <style>
 /* WHEELZ 1: a two-thumb instrument, phone held sideways like a game controller.
    Left thumb aims with the wheel (silent). Right thumb strikes: at home = natural, above = sharp, below = flat.
-   Sliding the right thumb while it's down bends the note. Tilt for octaves. */
+   Dragging the right thumb recenters home under it (and restrikes if the octave changed). Tilt for octaves. */
 :root{color-scheme:dark;--bg:#08070e;--panel:#14121f;--line:#2d2943;--ink:#f4efe6;--dim:#958fab;--hot:#ffd23f;--cool:#5de0ff;--warm:#ff5ac8;--sharp:#ff6a3d;--flat:#5db8ff;--et:env(safe-area-inset-top,0px);--er:env(safe-area-inset-right,0px);--eb:env(safe-area-inset-bottom,0px);--el:env(safe-area-inset-left,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,select{-webkit-user-select:auto;user-select:auto}
@@ -85,7 +85,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Left thumb</dt><dd>The wheel. Press anywhere on the left and slide into a ray to pick the next note: C D E F G A B. Aiming is silent, so you can aim the next note while this one rings.</dd>
       <dt>Right thumb</dt><dd>Tap anywhere on the right to play the note you're aiming at. It rings until you lift.</dd>
       <dt>Sharp / flat</dt><dd>Tap at your home spot for natural, a bit above it for sharp, a bit below for flat. Home slowly follows where your natural taps land.</dd>
-      <dt>Slide</dt><dd>Slide your right thumb up or down while it's down to bend the note toward sharp or flat.</dd>
+      <dt>Drag</dt><dd>Drag your right thumb while it's down to move home to where it is now. If you've tilted into a new octave since the tap, the drag also plays the note again in that octave.</dd>
       <dt>Tilt</dt><dd>Tip the top edge up (phone more upright) for an octave up, down (phone flatter) for an octave down. With Snap on, each tilt steps an octave and stays.</dd>
     </dl>
     <p>However you hold the phone when you tap Start becomes "level". Slow drift moves level along with you; Level resets it.</p>
@@ -103,14 +103,14 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <label class="set">Snap range<select id="sSnapRange"><option value="3">3 octaves (1 up, 1 down)</option><option value="5">5 octaves (2 up, 2 down)</option><option value="7">7 octaves (3 up, 3 down)</option></select></label>
       <label class="set">Natural band<input type="range" id="sZone" min="0.04" max="0.16" step="0.01"><b id="vZone"></b></label>
       <label class="set">Home follows<input type="range" id="sHome" min="0" max="0.8" step="0.05"><b id="vHome"></b></label>
-      <label class="set">Slide<select id="sSlide"><option value="bend">Bends smoothly</option><option value="step">Slurs in half steps</option><option value="off">Does nothing</option></select></label>
       <label class="set">Wheel side<input type="range" id="sSplit" min="0.35" max="0.65" step="0.01"><b id="vSplit"></b></label>
       <label class="set">Rest circle<input type="range" id="sRest" min="0.08" max="0.3" step="0.01"><b id="vRest"></b></label>
       <label class="set">Volume<input type="range" id="sVol" min="0" max="1" step="0.01"><b id="vVol"></b></label>
       <label class="set">MIDI out<select id="sMidi"><option value="">None</option></select></label>
       <label class="set">MIDI channel<input type="number" id="sCh" min="1" max="16"></label>
     </div>
-    <p style="font-size:12.5px">Drift filter: tilting slower than this counts as drift and is ignored (0 = off). Natural band: how tall the natural zone around home is. Home follows: how quickly home moves toward your natural taps (0 = never). MIDI sends one note at a time with pitch bend (±2 half steps) for slides.</p>
+    <p style="font-size:12.5px">Drift filter: tilting slower than this counts as drift and is ignored (0 = off). Natural band: how tall the natural zone around home is. Home follows: how quickly home moves toward your natural taps (0 = never). Dragging your right thumb moves home under it. MIDI sends one note at a time.</p>
+    <button class="btn" id="bDef">Return to defaults</button>
     <button class="btn" id="bHome">Put home back in the middle</button>
     <button class="btn" id="bZero">Take how I hold it now as level</button>
     <p class="dbg" id="sDbg"></p>
@@ -121,7 +121,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 3;
+const VERSION = 4;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -149,11 +149,12 @@ $('upd').addEventListener('click', () => location.replace(location.pathname + '?
 // tilt: degrees from level for an octave. drift: tilting slower than this (deg/s) moves level instead (0 = off).
 // snap/snapRange: as in Wheel 3. zone: half the natural band's height, as a share of screen height.
 // homeY: the home spot's height on the right side (share of screen height). home: how far home moves toward each natural tap.
-// slide: bend = smooth pitch bend, step = slur in half steps, off. split: share of the width that belongs to the wheel.
-const DEF = {oct: 4, sound: 's_trumpet', tilt: 9, drift: 10, snap: 0, snapRange: 3, zone: 0.08, homeY: 0.55, home: 0.3, slide: 'bend', split: 0.5, rest: 0.16, vol: 0.8, midiOut: 'auto', ch: 1, tiltZero: 45};
+// split: share of the width that belongs to the wheel.
+const DEF = {oct: 4, sound: 's_trumpet', tilt: 8, drift: 10, snap: 0, snapRange: 3, zone: 0.11, homeY: 0.55, home: 0.8, split: 0.5, rest: 0.13, vol: 1, midiOut: 'auto', ch: 1, tiltZero: 45};
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('wheelz1') || '{}')); } catch (e) {}
-if (!S.v3) { S.v3 = 1; S.zone = DEF.zone; delete S.mode; }   // once: undo v2's tiny natural band (v3 = back to v1's behaviour)
+const TUNED = ['tilt', 'drift', 'snap', 'snapRange', 'zone', 'home', 'split', 'rest', 'vol'];   // the settings "Return to defaults" puts back
+if (!S.v4) { S.v4 = 1; S.v3 = 1; for (const k of TUNED) S[k] = DEF[k]; delete S.mode; delete S.slide; }   // once: start on the user's chosen settings
 const save = () => { try { localStorage.setItem('wheelz1', JSON.stringify(S)); } catch (e) {} };
 const TILT_HYST = 4, RAY_HYST = 5;
 
@@ -387,7 +388,7 @@ function sampleOff(tc = 0.08) {
   try { s.stop(t + tc * 8); } catch (e) {}
 }
 
-/* ===== MIDI out: one note at a time, slides as pitch bend (±2 half steps, the General MIDI default) ===== */
+/* ===== MIDI out: one note at a time (bend reset to centre on each note) ===== */
 let midiAcc = null, mout = null, midiNote = null;
 const ch = () => clamp(S.ch | 0, 1, 16) - 1;
 const GM = {trumpet: 56, synth: 81, s_trumpet: 56, s_flute: 73, s_violin: 40, s_sax: 65};
@@ -413,14 +414,6 @@ function strike(n) {
   midiOn(n);
 }
 function release() { sounding_n = null; sampleOff(); oscOff(); midiOff(); }
-// Slide while the right thumb is down: bend the ringing note (b in half steps)
-function bend(b) {
-  if (sounding_n == null || !ac) return;
-  const t = ac.currentTime;
-  if (sv) { sv.src.playbackRate.cancelScheduledValues(t); sv.src.playbackRate.setTargetAtTime(sv.rate * Math.pow(2, b / 12), t, 0.012); }
-  else if (sounding) [P.o.frequency, P.o2.frequency].forEach(x => { x.cancelScheduledValues(t); x.setTargetAtTime(hz(P.n + b), t, 0.012); });
-  midiBend(b);
-}
 
 // Layout: the wheel lives on the left, the strike zone on the right
 const geo = {cx: 0, cy: 0, r0: 0, sx: 0};
@@ -454,7 +447,7 @@ pad.addEventListener('pointerdown', e => {
     const acc = accAt(p.y);
     if (acc === 0 && S.home > 0) { S.homeY = clamp(S.homeY + (p.y / V.H - S.homeY) * S.home, 0.25, 0.85); save(); }
     const n = aimNote(acc);
-    strikeP = {id: e.pointerId, x: p.x, y: p.y, y0: p.y, n, acc, b: 0, aim};
+    strikeP = {id: e.pointerId, x: p.x, y: p.y, y0: p.y, n, acc, aim, sh: shift(), drag: false};
     strike(n);
     flash = 1;
   }
@@ -468,16 +461,20 @@ pad.addEventListener('pointermove', e => {
     if (r !== ray) { ray = r; if (r >= 0) aim = r; }
   } else if (strikeP && e.pointerId === strikeP.id) {
     strikeP.x = p.x; strikeP.y = p.y;
-    if (S.slide === 'off') return;
-    const step = 2 * zh(), dz = Math.min(8, zh() * 0.3), dy = strikeP.y0 - p.y;   // up = sharper
-    let b = Math.sign(dy) * Math.max(0, Math.abs(dy) - dz) / (step - dz);
-    b = clamp(S.slide === 'step' ? Math.round(b) : b, -2, 2);
-    if (b !== strikeP.b) { strikeP.b = b; bend(b); }
+    // Drag: home recenters under the thumb (a few pixels of wobble don't count)
+    if (!strikeP.drag && Math.abs(p.y - strikeP.y0) < 6) return;
+    strikeP.drag = true;
+    S.homeY = clamp(p.y / V.H, 0.1, 0.9);
+    // ...and if a tilt changed the octave since the tap, play the same note again in the new octave
+    if (shift() !== strikeP.sh) {
+      const n = clamp(strikeP.n + 12 * (shift() - strikeP.sh), 0, 127);
+      strikeP.sh = shift(); strikeP.n = n; strike(n); flash = 1;
+    }
   }
 });
 const lift = e => {
   if (wheelP && e.pointerId === wheelP.id) { wheelP = null; ray = -1; layout(); }
-  else if (strikeP && e.pointerId === strikeP.id) { strikeP = null; release(); }
+  else if (strikeP && e.pointerId === strikeP.id) { if (strikeP.drag) save(); strikeP = null; release(); }
 };
 pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
 ['touchstart', 'touchmove', 'touchend'].forEach(t => pad.addEventListener(t, e => e.preventDefault(), {passive: false}));
@@ -501,7 +498,7 @@ const fmt = {drift: v => v ? v + '°/s' : 'off', tilt: v => v + '°', zone: v =>
 const SL = {sDrift: 'drift', sTilt: 'tilt', sZone: 'zone', sHome: 'home', sSplit: 'split', sRest: 'rest', sVol: 'vol'};
 function setUI() {
   for (const [id, k] of Object.entries(SL)) { $(id).value = S[k]; $('v' + id.slice(1)).textContent = fmt[k](S[k]); }
-  $('sCh').value = S.ch; $('sSnap').value = S.snap ? '1' : '0'; $('sSnapRange').value = String(S.snapRange); $('sSlide').value = S.slide;
+  $('sCh').value = S.ch; $('sSnap').value = S.snap ? '1' : '0'; $('sSnapRange').value = String(S.snapRange);
 }
 for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   S[k] = +e.target.value;
@@ -509,7 +506,6 @@ for (const [id, k] of Object.entries(SL)) $(id).addEventListener('input', e => {
   layout(); save(); setUI();
 });
 $('sCh').addEventListener('change', e => { midiOff(); S.ch = clamp(+e.target.value || 1, 1, 16); save(); setUI(); sendProgram(); });
-$('sSlide').addEventListener('change', e => { S.slide = e.target.value; save(); });
 function snapUI() { const b = $('cSnap'); b.classList.toggle('on', !!S.snap); b.textContent = 'Snap ' + (S.snap ? 'on' : 'off'); }
 function setSnap(v) { S.snap = v ? 1 : 0; M.snap = 0; save(); snapUI(); setUI(); }
 $('cSnap').addEventListener('click', () => setSnap(!S.snap));
@@ -519,6 +515,10 @@ snapUI();
 $('sMidi').addEventListener('change', e => { S.midiOut = e.target.value || 'none'; save(); listMidi(); });
 $('bZero').addEventListener('click', setLevel);
 $('bHome').addEventListener('click', () => { S.homeY = DEF.homeY; save(); });
+$('bDef').addEventListener('click', () => {
+  for (const k of TUNED) S[k] = DEF[k];
+  S.homeY = DEF.homeY; M.snap = 0; save(); setUI(); snapUI(); layout(); if (outG) outG.gain.setTargetAtTime(S.vol, ac.currentTime, 0.02);
+});
 $('cSet').addEventListener('click', () => { setUI(); $('sheet').hidden = false; });
 $('bDone').addEventListener('click', () => { $('sheet').hidden = true; });
 setInterval(() => {
@@ -626,13 +626,13 @@ function draw() {
   // What's playing (or what a natural tap would play)
   const mx = sx + rw * 0.42;
   if (strikeP) {
-    const nm = RAYS[strikeP.aim][0] + ACC[strikeP.acc], b = strikeP.b;
+    const nm = RAYS[strikeP.aim][0] + ACC[strikeP.acc];
     c.font = `900 ${Math.round(H * 0.22 * (1 + flash * 0.08))}px Archivo, sans-serif`;
     c.fillStyle = strikeP.acc > 0 ? '#ff6a3d' : strikeP.acc < 0 ? '#5db8ff' : '#f4efe6';
     c.fillText(nm, mx, H * 0.5);
     c.font = `700 ${Math.round(H * 0.06)}px Archivo, sans-serif`; c.fillStyle = '#958fab';
-    c.fillText(String(Math.floor(strikeP.n / 12) - 1) + (Math.abs(b) > 0.04 ? `  bend ${b > 0 ? '+' : ''}${b.toFixed(S.slide === 'step' ? 0 : 1)}` : ''), mx, H * 0.5 + H * 0.15);
-    // The thumb, and how far it has slid from where it struck
+    c.fillText(String(Math.floor(strikeP.n / 12) - 1), mx, H * 0.5 + H * 0.15);
+    // The thumb, and how far it has dragged from where it struck
     c.strokeStyle = 'rgba(255,210,63,.9)'; c.lineWidth = 3;
     c.beginPath(); c.arc(strikeP.x, strikeP.y, 30, 0, 7); c.stroke();
     if (Math.abs(strikeP.y - strikeP.y0) > 2) { c.lineWidth = 2; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(strikeP.x, strikeP.y0); c.lineTo(strikeP.x, strikeP.y); c.stroke(); c.setLineDash([]); }
