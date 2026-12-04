@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Wheelz 1 v8</title>
+<title>Wheelz 1 v9</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08070e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -90,7 +90,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
       <dt>Slide</dt><dd>Slide your right thumb up or down while it's down to bend the note toward sharp or flat.</dd>
       <dt>Restrike</dt><dd>With the Restrike button on, moving your right thumb after a strike strikes again where it is now, judged like a new tap (and with whatever you're aiming at now). Off, moving it bends the note.</dd>
       <dt>Shake</dt><dd>Shake the phone for vibrato: the harder the shake, the deeper. The Vibrato button turns it off.</dd>
-      <dt>Tilt</dt><dd>Tip the phone forward for an octave down, back toward you for an octave up. With Snap on, each tilt steps an octave and stays.</dd>
+      <dt>Tilt</dt><dd>Tip the top edge down (away from you) for an octave down, up (toward you) for an octave up. Works smoothly from flat to upright. With Snap on, each tilt steps an octave and stays.</dd>
     </dl>
     <p>However you hold the phone when you tap Start becomes "level". Slow drift moves level along with you; Level resets it.</p>
     <p id="sMsg"></p>
@@ -129,7 +129,7 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 <script>
 'use strict';
 {
-const VERSION = 8;
+const VERSION = 9;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const D = Math.PI / 180;
@@ -202,15 +202,28 @@ function angles(a, b, g) {
   const Y = [-cB * sA, cA * cB, sB];
   const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
   const X = [Y[1] * Z[2] - Y[2] * Z[1], Y[2] * Z[0] - Y[0] * Z[2], Y[0] * Z[1] - Y[1] * Z[0]];
-  return fromAxes(X, Z);
+  return fromAxes(X, Y, Z);
 }
 function fromQuat(q) {
   const [x, y, z, w] = q;
   const X = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)];
+  const Y = [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)];
   const Z = [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)];
-  return fromAxes(X, Z);
+  return fromAxes(X, Y, Z);
 }
-const fromAxes = (X, Z) => ({elev: Math.acos(clamp(Z[2], -1, 1)) / D, xz: X[2]});
+// Which way is "up" on the screen right now, as an angle from the phone's own top edge (landscape: ±90)
+function screenAngle() {
+  if (V.fake) return V.rot;
+  let a = screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : +(window.orientation || 0);
+  return wrap(a);
+}
+// Tilt = pitch of the screen's up direction around its left-right axis: 0 flat, 90 upright, negative past flat.
+// Signed and smooth through flat, so holding the phone level doesn't fold back and forth.
+function fromAxes(X, Y, Z) {
+  const t = screenAngle() * D, c = Math.cos(t), s = Math.sin(t);
+  const upZ = c * Y[2] + s * X[2];   // how much the screen's top edge points at the sky
+  return {elev: Math.atan2(upZ, Z[2]) / D, xz: X[2], zz: Z[2]};
+}
 let src = null, rateN = 0, rate = 0, apiErr = '';
 setInterval(() => { rate = rateN; rateN = 0; }, 1000);
 
@@ -236,18 +249,18 @@ function drift(v) {
     ax.quiet = ax.spd < S.drift / 2 ? ax.quiet + dt : 0;
     if (ax.quiet > 0.12) ax.fast = false;
   } else { S.tiltZero += d; ax.took += d; }
-  S.tiltZero = clamp(S.tiltZero, 5, 85);
+  S.tiltZero = clamp(S.tiltZero, -60, 85);
 }
 function feed(a) {
   if (a.elev !== undefined) { rateN++; if (started) drift(a.elev); }
   Object.assign(O, a);
   if (!O.got && a.elev !== undefined) { O.got = true; hudMode(); }
   // Rotation lock on: notice which way round the phone is held, and turn the stage to match (not mid-play)
-  if (V.fake && !touching() && a.xz !== undefined && Math.abs(a.xz) > 0.45) { const r = a.xz > 0 ? 90 : -90; if (r !== V.rot) { V.rot = r; resize(); } }
-  // Tipping forward = octave down, tipping back = octave up (the user's own sense of direction)
-  M.tl = S.tiltZero - O.elev;
-  const flat = clamp(S.tiltZero - 2, 6, S.tilt);   // the flatter way never asks for a tilt past about flat
-  M.ov = M.tl >= 0 ? M.tl / flat : M.tl / S.tilt;
+  if (V.fake && !touching() && a.xz !== undefined && Math.abs(a.xz) > 0.6 && a.zz < 0.6)   // only when clearly stood up, never from tipping near flat
+    { const r = a.xz > 0 ? 90 : -90; if (r !== V.rot) { V.rot = r; resize(); } }
+  // Top edge up = octave up, top edge down (tipping forward) = octave down
+  M.tl = O.elev - S.tiltZero;   // top edge up = octave up, top edge down = octave down
+  M.ov = M.tl / S.tilt;
   const oct = zone(M.ov, M.oct, -1, 1, TILT_HYST / S.tilt);
   if (oct !== M.oct) { snapStep(oct); M.oct = oct; }
 }
@@ -298,7 +311,7 @@ addEventListener('devicemotion', ev => {
 const vibCents = () => S.vib ? clamp((SH.e - 1.2) / 5, 0, 1) * 35 : 0;
 let vibG = null;
 function vibDepth() { if (vibG) vibG.gain.setTargetAtTime(vibCents(), ac.currentTime, 0.05); }
-function setLevel() { if (!O.got) return; S.tiltZero = clamp(O.elev, 5, 85); DR.ax.fast = false; DR.ax.took = 0; save(); M.oct = 0; M.snap = 0; feed({}); }
+function setLevel() { if (!O.got) return; S.tiltZero = clamp(O.elev, -60, 85); DR.ax.fast = false; DR.ax.took = 0; save(); M.oct = 0; M.snap = 0; feed({}); }
 
 /* ===== Tilt meter. With no motion sensors it becomes a tap switch. ===== */
 let manual = false;
